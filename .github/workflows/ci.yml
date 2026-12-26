@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, reopened, synchronize, edited]
+    types: [opened, reopened, synchronize]
   workflow_dispatch:
 
 permissions:
@@ -32,37 +32,41 @@ jobs:
   secrets:
     uses: rknightion/.github/.github/workflows/secret-scan.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
 
-  metadata:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    uses: rknightion/.github/.github/workflows/pr-metadata.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
-    with:
-      runs-on: ubuntu-24.04
-      enforce-all-prs: true
-      strict-addresses: true
+  native:
+    name: FreeBSD 15.1 amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: '15.1'
+          copyback: false
+          prepare: |
+            env ASSUME_ALWAYS_YES=yes pkg install -y bash just php85 php85-filter php85-ctype ca_root_nss
+          run: |
+            set -eu
+            just package-runtime
+            export PKG_REVISION=1
+            just package-runtime
+            just native-test
 
-  gate:
-    name: Alloy CI
+  ci-success:
+    name: ci-success
     if: always()
-    needs: [check, secrets, metadata]
+    needs: [check, secrets, native]
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 2
     steps:
-      - name: Verify expected results
+      - name: Require portable, secret and FreeBSD checks
         env:
           CHECKS: ${{ needs.check.result }}
           SECRETS_SCAN: ${{ needs.secrets.result }}
-          METADATA: ${{ needs.metadata.result }}
-          EVENT: ${{ github.event_name }}
+          NATIVE: ${{ needs.native.result }}
         run: |
           test "$CHECKS" = success
           test "$SECRETS_SCAN" = success
-          if [ "$EVENT" = pull_request ]; then
-            test "$METADATA" = success
-          else
-            test "$METADATA" = skipped
-          fi
+          test "$NATIVE" = success

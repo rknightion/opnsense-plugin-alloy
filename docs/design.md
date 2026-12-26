@@ -247,7 +247,7 @@ Each stage may use multiple small PRs. Each runs CI and required review on its c
 
 ### 1. Repository foundation and approved contract
 
-Create `AGENTS.md`, `justfile`, `LICENSE`, `.gitignore`, `renovate.json`, `.github/workflows/ci.yml` and `docs/testing.md`. Update `README.md` with scope and third-party status. Commit `docs/design.md`. Use the shared `rknightion/.github` just-check, secret-scan and pr-metadata workflows (including actionlint and zizmor) pinned to a release commit. Require an aggregate gate. Keep private lab state outside tracked paths.
+Create `AGENTS.md`, `justfile`, `LICENSE`, `.gitignore`, `renovate.json`, `.github/workflows/ci.yml` and `docs/testing.md`. Update `README.md` with scope and third-party status. Commit `docs/design.md`. Use the shared `rknightion/.github` just-check, secret-scan and pr-metadata workflows (including actionlint and zizmor) pinned to a release commit. Require `ci-success` for portable and native CI and `pr-metadata-success` for metadata and acceptance evidence. Keep private lab state outside tracked paths.
 
 Proof: `just --list`, formatting/lint checks and hosted CI on the exact PR head. Enable auto-merge only when review and holds are clear. Confirm main is green.
 

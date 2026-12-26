@@ -1,0 +1,48 @@
+name: PR metadata
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-metadata-alloy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  metadata:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+    with:
+      runs-on: ubuntu-24.04
+      enforce-all-prs: true
+      strict-addresses: true
+
+  evidence:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: rknightion/.github/.github/workflows/ac-evidence.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+    with:
+      enforce-all-prs: false
+
+  pr-metadata-success:
+    name: pr-metadata-success
+    needs: [metadata, evidence]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Require both metadata checks
+        env:
+          METADATA: ${{ needs.metadata.result }}
+          EVIDENCE: ${{ needs.evidence.result }}
+        run: |
+          test "$METADATA" = success
+          test "$EVIDENCE" = success
