@@ -223,6 +223,28 @@ try {
     Runtime::receipt($before);
     Candidates::write("$dir/active.json", $old);
     Candidates::write($marker, $prior);
+    // Journals written without a request ID must not give the recovery job the
+    // failed operation's result. A CLI operation can also have an explicit null ID.
+    foreach ([[], ['request' => null]] as $owner) {
+        $messages = [];
+        $journal = $owner + ['phase' => 'starting', 'running' => false] + compact('old', 'new');
+        Candidates::write("$dir/journal.json", $journal);
+        $id = (new \ReflectionMethod(Runtime::class, 'uuid'))->invoke(null);
+        $nonce = Candidates::nonce();
+        Candidates::write("$dir/queue-$nonce.json", compact('id'));
+        Candidates::write("$dir/job-$id.json", compact('nonce') + [
+            'action' => 'recover', 'revision' => 'old', 'result' => 'pending', 'target' => null,
+            'journal' => (new \ReflectionMethod(Runtime::class, 'digest'))->invoke(null, $journal),
+        ]);
+        $actual = Runtime::control('work', $nonce);
+        $operation = Runtime::status($id)['operation'];
+        if ($actual !== 'succeeded' || $operation !== [
+            'id' => $id, 'result' => 'succeeded', 'phase' => null, 'reason' => null,
+        ] || $messages || is_file("$dir/journal.json") || Candidates::read("$dir/active.json") !== $old) {
+            throw new LogicException("Guided recovery inherited an unrelated outcome ($actual)");
+        }
+    }
+    echo "Guided recovery of an unowned journal completed without a false failure\n";
     $ample = 1024 ** 3;
     $diagnosticMismatches = [];
     foreach ([

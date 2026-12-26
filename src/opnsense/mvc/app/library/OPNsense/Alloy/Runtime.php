@@ -596,8 +596,7 @@ final class Runtime
 
     private static function phase(array $transaction, string $phase): void
     {
-        // Recovery can run under a new request. Keep the original request, including a null CLI owner.
-        self::put('journal', ['phase' => $phase] + $transaction + ['request' => self::$request]);
+        self::put('journal', ['phase' => $phase] + $transaction);
     }
 
     private static function failure(?Throwable $error = null): array
@@ -643,7 +642,7 @@ final class Runtime
 
     private static function finish(array $transaction, string $result, ?array $failure = null): string
     {
-        $id = array_key_exists('request', $transaction) ? $transaction['request'] : self::$request;
+        $id = $transaction['request'] ?? null;
         if ($id && preg_match(self::UUID, $id) && ($job = self::get("job-$id"))) {
             $prior = self::diagnostic($job);
             if ($result !== 'succeeded' && !$failure) {
@@ -660,7 +659,7 @@ final class Runtime
 
     private static function failed(array $transaction, ?array $failure = null): string
     {
-        $id = self::$request;
+        $id = $transaction['request'] ?? null;
         $job = [];
         if ($failure && $id) {
             // Save the cause before rollback can interrupt this worker. Keep the job pending.
@@ -781,7 +780,9 @@ final class Runtime
         } else {
             self::pin($snapshot, []);
         }
-        $transaction = compact('old', 'new', 'running');
+        // Capture ownership once. A later recovery has its own request, even if
+        // the interrupted operation was started from the CLI or predates IDs.
+        $transaction = compact('old', 'new', 'running') + ['request' => self::$request];
         if ($move) {
             $transaction['move'] = $move;
         }
