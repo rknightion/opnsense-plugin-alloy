@@ -1,0 +1,12 @@
+{
+    "name": "os-alloy",
+    "version": "1.0.0",
+    "origin": "opnsense/os-alloy",
+    "comment": "Configure and supervise Grafana Alloy",
+    "maintainer": "rknightion@users.noreply.github.com",
+    "www": "https://github.com/rknightion/opnsense-plugin-alloy",
+    "prefix": "/usr/local",
+    "categories": ["sysutils"],
+    "licenselogic": "single",
+    "licenses": ["BSD2CLAUSE"]
+}

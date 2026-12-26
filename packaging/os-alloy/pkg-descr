@@ -1,0 +1,3 @@
+OPNsense configuration, validation and service management for Grafana Alloy.
+Requires a matching alloy-runtime package. Settings and telemetry state
+are retained on removal. This is a third-party Tier 4 plugin.

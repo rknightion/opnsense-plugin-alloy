@@ -1,0 +1,18 @@
+<acl>
+    <page-status-alloy>
+        <name>Status: Grafana Alloy</name>
+        <patterns>
+            <pattern>api/alloy/service/status</pattern>
+        </patterns>
+    </page-status-alloy>
+    <page-services-alloy>
+        <name>Services: Grafana Alloy</name>
+        <authority>unrestricted</authority>
+        <patterns>
+            <pattern>ui/alloy</pattern>
+            <pattern>ui/alloy/*</pattern>
+            <pattern>api/alloy/settings/*</pattern>
+            <pattern>api/alloy/service/*</pattern>
+        </patterns>
+    </page-services-alloy>
+</acl>

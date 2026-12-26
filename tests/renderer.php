@@ -143,7 +143,7 @@ unset($both['metrics']['targets'][$target]);
 $both['general']['mode'] = 'fleet';
 rejected($both, 'customisations.dangling');
 
-$fleet['general'] += ['cert_ref' => 'example', 'ca_ref' => 'example-ca'];
+$fleet['general'] += ['cert_ref' => 'example', 'ca_ref' => 'example-ca', 'probe_cert_ref' => 'example-client'];
 $fleet['fleet']['ca_ref'] = 'example-ca';
 $local['general']['tracing_outputs'] = ['otelcol.exporter.otlp.example.input'];
 $local['customisations'][$uuid] = ['target' => 'local.additional', 'order' => 2,

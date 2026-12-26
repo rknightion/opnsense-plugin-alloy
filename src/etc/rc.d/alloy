@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# PROVIDE: alloy
+# REQUIRE: NETWORKING
+# KEYWORD: shutdown
+
+case "$1" in
+    start|onestart|forcestart) command=start ;;
+    stop|onestop|forcestop) command=stop ;;
+    restart|onerestart|forcerestart) command=restart ;;
+    status|onestatus) command=status ;;
+    *) echo "usage: $0 {start|stop|restart|status}" >&2; exit 64 ;;
+esac
+exec /usr/local/opnsense/scripts/OPNsense/Alloy/control.php "$command"

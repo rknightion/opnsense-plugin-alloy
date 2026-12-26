@@ -1,0 +1,4 @@
+set -eu
+if [ "${PKG_UPGRADE:-}" != true ]; then
+    /usr/local/etc/rc.d/configd restart
+fi

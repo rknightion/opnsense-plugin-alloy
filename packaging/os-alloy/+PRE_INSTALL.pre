@@ -1,0 +1,54 @@
+set -eu
+for owner in alloy grafana-alloy os-alloy-devel; do
+    if /usr/local/sbin/pkg info -e "$owner"; then
+        echo "Remove the conflicting Alloy package first" >&2
+        exit 1
+    fi
+done
+if [ "$(/usr/local/sbin/opnsense-version -a)" != 26.7 ] ||
+    ! /usr/local/bin/php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 && extension_loaded("pcntl") ? 0 : 1);'; then
+    echo "Requires OPNsense 26.7 with PHP 8.5 and pcntl" >&2
+    exit 1
+fi
+if [ "${PKG_UPGRADE:-}" = true ]; then
+    exec /usr/local/bin/php /usr/local/opnsense/scripts/OPNsense/Alloy/control.php pre-upgrade
+fi
+
+for file in /usr/local/etc/rc.d/alloy /usr/local/etc/inc/plugins.inc.d/alloy.inc /usr/local/etc/rc.syshook.d/start/50-alloy; do
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        echo "An Alloy service is already present" >&2
+        exit 1
+    fi
+done
+if pgrep -x alloy >/dev/null; then
+    echo "Stop and reserve the unmanaged Alloy installation first" >&2
+    exit 1
+fi
+# shellcheck disable=SC2016 # The PHP interpreter expands its own variables.
+if [ "$(sha256 -q /usr/local/bin/alloy)" != '%%BINARY_SHA256%%' ] ||
+    ! /usr/local/bin/php -r '$r = json_decode(file_get_contents("/usr/local/share/alloy-runtime/upstream.json"), true); exit(($r["version"] ?? null) === "%%RUNTIME_VERSION%%" ? 0 : 1);'; then
+    echo "Incompatible Alloy runtime" >&2
+    exit 1
+fi
+
+# OPNsense local_sync_accounts removes unconfigured IDs from 2000 to 65000.
+# pw's automatic group selection can fall inside that range on a busy appliance.
+if ! pw groupshow alloy >/dev/null 2>&1 && ! pw usershow alloy >/dev/null 2>&1; then
+    number=1001
+    while pw groupshow -g "$number" >/dev/null 2>&1 || pw usershow -u "$number" >/dev/null 2>&1; do
+        number=$((number + 1))
+        if [ "$number" -ge 2000 ]; then
+            echo "No free Alloy service ID below the OPNsense account range" >&2
+            exit 1
+        fi
+    done
+    pw groupadd alloy -g "$number"
+    pw useradd alloy -u "$number" -g alloy -d /nonexistent -s /usr/sbin/nologin -w no
+fi
+if ! pw groupshow alloy >/dev/null 2>&1 || ! pw usershow alloy >/dev/null 2>&1 ||
+    [ "$(id -u alloy)" -eq 0 ] || [ "$(id -u alloy)" -ge 2000 ] ||
+    [ "$(id -g alloy)" -eq 0 ] || [ "$(id -g alloy)" -ge 2000 ] || [ "$(id -Gn alloy)" != alloy ] ||
+    [ "$(pw usershow alloy | awk -F: '{print $(NF-1) ":" $NF}')" != /nonexistent:/usr/sbin/nologin ]; then
+    echo "Existing Alloy account is incompatible" >&2
+    exit 1
+fi
