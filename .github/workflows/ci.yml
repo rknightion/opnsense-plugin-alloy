@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    uses: rknightion/.github/.github/workflows/just-check.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+
+  secrets:
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+
+  metadata:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+    with:
+      runs-on: ubuntu-24.04
+      enforce-all-prs: true
+      strict-addresses: true
+
+  gate:
+    name: Alloy CI
+    if: always()
+    needs: [check, secrets, metadata]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Verify expected results
+        env:
+          CHECKS: ${{ needs.check.result }}
+          SECRETS_SCAN: ${{ needs.secrets.result }}
+          METADATA: ${{ needs.metadata.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          test "$CHECKS" = success
+          test "$SECRETS_SCAN" = success
+          if [ "$EVENT" = pull_request ]; then
+            test "$METADATA" = success
+          else
+            test "$METADATA" = skipped
+          fi
