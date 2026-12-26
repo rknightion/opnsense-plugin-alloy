@@ -139,6 +139,7 @@ lab-browser chrome page transport:
 # Verify literal imports, writer acknowledgement and interrupted handovers.
 [group('check')]
 migration-check:
+    php tests/migration/guard.php
     php tests/migration/legacy.php
     php tests/migration/interrupt.php
 
