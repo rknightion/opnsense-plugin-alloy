@@ -35,7 +35,7 @@ function refresh(string $base, string $catalogue, string $trust, bool $expected)
         fclose($pipes[1]);
         fclose($pipes[2]);
         $result = proc_close($query);
-        checkRepository($visible === '' && ($result === 0 || preg_match('/repository|catalogue|database/i', $error)),
+        checkRepository($visible === '' && (($result === 1 && $error === '') || preg_match('/repository|catalogue|database/i', $error)),
             'Untrusted catalogue query did not prove rejection: ' . $visible . $error);
         return;
     }
