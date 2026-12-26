@@ -262,6 +262,25 @@ function acceptance(): void
         && !isset($bootstrap['environment']['ALLOY_METRICS_TOKEN']) && !isset($bootstrap['environment']['ALLOY_LOGS_TOKEN'])
         && Config::snapshot()['revision'] === '0', 'Fleet validation leaked local inputs or changed settings');
     echo "Fleet bootstrap validated with inactive local inputs suppressed\n";
+    $row = '20000000-0000-4000-8000-000000000003';
+    $private = Candidates::PUBLIC_DIR . "/restricted-$run.log";
+    Candidates::write($private, "synthetic\n");
+    try {
+        foreach (['validate' => ['unmatched_source', "$private-missing*"], 'set' => ['unreadable_source', $private]] as $action => [$reason, $path]) {
+            $draft = $local;
+            $draft['logs']['files'][$row] = ['path' => $path];
+            try {
+                Config::submit($action, ['expected_revision' => '0', 'alloy' => $draft]);
+                throw new RuntimeException('Invalid second log source accepted');
+            } catch (OPNsense\Alloy\ValidationError $error) {
+                verifyLab($error->getMessage() === $reason && $error->location === ['field' => "logs.files.$row.path"]
+                    && Config::snapshot()['revision'] === '0', 'Bad source diagnostic or changed settings');
+            }
+        }
+    } finally {
+        unlink($private);
+    }
+    echo "Unmatched and unreadable second log sources refused by service account without saving\n";
     $saved = Config::submit('set', ['expected_revision' => '0', 'alloy' => $local]);
     $revision = $saved['revision'];
     verifyLab($revision !== '0' && Runtime::status()['process'] === 'stopped', 'Save changed running process');

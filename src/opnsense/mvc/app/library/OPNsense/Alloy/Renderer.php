@@ -92,6 +92,19 @@ final class Renderer
         return preg_match('/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/D', $value) === 1;
     }
 
+    /** Preserve submitted order at both ends of validation, independent of sorted block rendering. */
+    public static function logSources(array $model): array
+    {
+        $sources = [];
+        if ($model['general']['mode'] === 'local' && $model['logs']['enabled']) {
+            foreach ($model['logs']['files'] as $id => $file) {
+                C::check(self::uuid((string)$id), 'logs.files');
+                $sources[$id] = $file['path'];
+            }
+        }
+        return $sources;
+    }
+
     private static function normalise(array $model): array
     {
         $defaults = self::defaults();

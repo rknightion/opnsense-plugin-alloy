@@ -128,3 +128,5 @@ If the response is lost, look up the original ID first. Retry promptly with the 
 | 503 | Check the OPNsense backend and `configd`. Read back any uncertain write before retrying. |
 
 Settings failures use `message`. A validation error can also include `field` and a one-based `line` and UTF-8 byte `column` within the submitted fragment. Service request errors use `error`. A worker conflict after acceptance appears in the job result.
+
+For enabled Local logs, `unmatched_source` means a pattern matched no files. `unreadable_source` means the service account could not inspect the pattern or read every match as a regular file. Both identify the first failing row as `logs.files.<uuid>.path` in `field`. Use the UUID in your submitted draft, even if the page order has changed.

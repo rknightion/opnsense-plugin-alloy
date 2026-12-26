@@ -53,6 +53,8 @@ sample=$(mktemp /tmp/alloy-example.XXXXXX) && chmod 0644 "$sample" && printf '%s
 3. Select **Add log file**. Paste the printed path into **Absolute file path or glob**.
 4. Enter `job=opnsense_example` under the file's **Labels**. Keep labels stable. Unique request IDs or timestamps create many separate streams and increase ingestion costs.
 
+Validation checks each pattern as the selected service account. If it focuses a log file row, check whether the pattern matches any files and whether that account can read every match. Narrow a broad glob if it includes directories or restricted files.
+
 ## Apply and check receipt
 
 On **Service**, select **Enable Alloy**. Select **Validate**, review any [stored state decision](operations.md#choose-what-happens-to-stored-data), then choose **Save** and **Apply saved settings**. Check that the active revision matches the saved revision and that Alloy is ready.

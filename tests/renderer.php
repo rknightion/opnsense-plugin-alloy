@@ -112,6 +112,52 @@ rejected(array_replace_recursive($local, ['metrics' => ['targets' => [$target =>
     'metrics.targets.address', "metrics.targets.$target.address");
 rejected(array_replace_recursive($local, ['logs' => ['files' => [$logFile => ['path' => 'relative']]]]),
     'logs.files.path', "logs.files.$logFile.path");
+// Source indexes follow the submitted paths, even when sorting the UUIDs would reverse them.
+$sources = $local;
+$sources['logs']['files'] = [$logFile => ['path' => __FILE__], $uuid => ['path' => __DIR__]];
+$checkSource = new ReflectionMethod(Candidates::class, 'checkValidation');
+foreach (['unmatched_source', 'unreadable_source'] as $reason) {
+    try {
+        $checkSource->invoke(null, "$reason:1", $sources);
+        throw new RuntimeException('Bad log file accepted');
+    } catch (OPNsense\Alloy\ValidationError $error) {
+        expectRender($error->getMessage() === $reason && $error->location === ['field' => "logs.files.$uuid.path"],
+            'Log validation selected the wrong row');
+    }
+}
+expectRender(Candidates::sourceFailure([__FILE__]) === null, 'Readable source refused');
+expectRender(Candidates::sourceFailure([__FILE__, __DIR__ . '/missing-*.log']) === 'unmatched_source:1',
+    'Empty match must carry only the source index');
+expectRender(Candidates::sourceFailure([__FILE__, __DIR__]) === 'unreadable_source:1',
+    'A matched non-file must be distinguished from an empty glob');
+foreach ([
+    ["unmatched_source:0\n", ['unmatched_source', 0]],
+    ["unreadable_source:1\n", ['unreadable_source', 1]],
+    ["unreadable_source:1:private\n", null], ["unmatched_source:01\n", null],
+    ["unmatched_source:12345678\n", null], ["warning\nunreadable_source:1\n", null],
+] as [$header, $expected]) {
+    $stream = fopen('php://memory', 'w+');
+    fwrite($stream, $header . str_repeat('private', 2048));
+    rewind($stream);
+    $source = null;
+    $position = (new ReflectionMethod(Candidates::class, 'diagnosticPosition'))->invokeArgs(null, [$stream, &$source]);
+    expectRender($source === $expected && $position === '' && feof($stream), 'Unexpected launcher diagnostic');
+    fclose($stream);
+}
+foreach ([
+    ['unmatched_source:2', $sources], ['unreadable_source:-1', $sources], ['unreadable_source:1:private', $sources],
+    ['unmatched_source:1', array_replace_recursive($sources, ['general' => ['mode' => 'fleet']])],
+    ['unmatched_source:1', array_replace_recursive($sources, ['logs' => ['enabled' => false]])],
+] as [$reply, $draft]) {
+    try {
+        $checkSource->invoke(null, $reply, $draft);
+    } catch (RuntimeException $error) {
+        expectRender($error->getMessage() === 'alloy_backend', 'Unexpected control response was disclosed');
+        continue;
+    }
+    throw new RuntimeException('Unexpected source position accepted');
+}
+echo "Log file diagnostics selected the exact active row and rejected stale or malformed replies\n";
 $both = array_replace_recursive($local, $fleet);
 $both['general']['mode'] = 'fleet';
 $both['general']['tracing_enabled'] = false;

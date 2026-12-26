@@ -145,6 +145,8 @@ Saving validates local bootstrap structure only. Report process readiness, compo
 
 ### Local pipelines and arbitrary block additions
 
+Implemented log validation checks each active pattern as the selected service user. The launcher returns a fixed reason and a numeric position for an empty match or an unreadable input. The caller resolves that position against the submitted draft and highlights the file row by UUID. Paths and raw validator text stay out of the diagnostic.
+
 Render guided destinations and sources, with stable reserved component names so cosmetic settings changes do not reset component state. Metrics use explicit discovery/target relabel, scrape, sample relabel and remote-write stages. Logs use file matching, tailing, processing and Loki output. Per-source identity rewrites do not leak into unrelated custom scrape pipelines.
 
 Every generated Alloy block, including nested blocks, has a stable target key exposed by a block catalogue. Example keys are `metrics.remote_write`, `metrics.remote_write.endpoint`, `metrics.remote_write.endpoint.basic_auth`, `metrics.host.exporter`, `metrics.host.scrape`, `metrics.host.relabel`, `logs.files.UUID.source`, `logs.files.UUID.process` and `logs.writer.endpoint`. Conditional blocks appear only when enabled. Schema migrations map renamed keys or refuse a migration requiring an owner edit; never silently discard a customisation.

@@ -366,6 +366,17 @@
         await click(query('[data-rows="arguments"] input'));
         await click(query('[data-add="logs.files"]'));
         await undo();
+        await click(query('[data-add="logs.files"]'));
+        const source = query('[data-rows="logs.files"] [data-id]:last-child');
+        const sourcePath = source.querySelector('[data-key="path"]');
+        edit(sourcePath, '/var/log/second.log');
+        for (const [message, advice] of [['unmatched_source', /no files/i], ['unreadable_source', /service account/i]]) {
+            invalid = {message, field: 'logs.files.' + source.dataset.id + '.path'};
+            await click(element('alloy-validate'));
+            check(document.activeElement === sourcePath && sourcePath.getAttribute('aria-invalid') === 'true'
+                && advice.test(element('alloy-hint').textContent), 'Log source error did not identify the second row');
+        }
+        invalid = null;
         await click(element('alloy-render'));
         const draft = last().body;
         check(draft.clear.join() === 'fleet.token' && Object.values(draft.alloy.arguments)[0].value === true
