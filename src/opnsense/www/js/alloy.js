@@ -194,7 +194,8 @@ $(function () {
             body.append($('<code>').text(key + '.' + id));
             if (key === 'metrics.targets') {
                 add('address', 'Scrape address (host:port)');
-                add('interval', 'Scrape interval');
+                const interval = add('interval', 'Scrape interval');
+                if (data.interval === undefined) interval.attr('placeholder', 'Use metrics interval');
             } else {
                 add('path', 'Absolute file path or glob');
             }
@@ -218,7 +219,7 @@ $(function () {
         } else {
             row.attr('data-target', data.target);
             body.append($('<code>').text(data.target), ' ', $('<small class="text-muted">'));
-            add('order', 'Order', 'int');
+            add('order', 'Order', 'int').val(data.order ?? 0);
             add('text', 'Additional configuration', 'body').attr('spellcheck', 'false');
         }
     }
@@ -233,6 +234,8 @@ $(function () {
             $(this).find('[data-key]').each(function () {
                 const name = this.dataset.key;
                 if (this.type === 'password' && !this.value) return;
+                if (key === 'metrics.targets' && name === 'interval' && !this.value
+                    && previous[id]?.interval === undefined) return;
                 if (this.type === 'checkbox') data[name] = this.checked;
                 else if (this.type === 'number') data[name] = integer(this.value, name);
                 else if (name === 'labels') data[name] = parseMap(this.value, key);

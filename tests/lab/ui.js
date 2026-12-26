@@ -10,6 +10,8 @@
     const copy = value => JSON.parse(JSON.stringify(value));
     const requests = [];
     let saved = fixture.get;
+    const targetId = '33333333-3333-4333-8333-333333333333';
+    const blockId = '44444444-4444-4444-8444-444444444444';
     let job;
     let failure;
 
@@ -66,6 +68,9 @@
             check(general.mode === 'local' && body.state_plan === 'synthetic'
                 && body.state_action === 'fresh', 'Disabled save bypassed the state decision');
             saved = {...saved, revision: '22222222-2222-4222-8222-222222222222', alloy: copy(body.alloy)};
+            // The API permits sparse rows. Loading them must leave inherited settings intact.
+            saved.alloy.metrics.targets[targetId] = {address: 'localhost:9100'};
+            saved.alloy.customisations[blockId] = {target: 'local.additional', text: '// synthetic'};
             return {result: 'saved', revision: saved.revision};
         }
         check(route === 'settings/set' && body.state_plan === 'synthetic' && body.state_action === 'fresh'
@@ -167,6 +172,12 @@
         await click(element('alloy-save'));
         check(!element('general.enabled').checked && element('alloy-saved').textContent === saved.revision
             && saved.revision.startsWith('2222'), 'Disabled settings not saved');
+        const after = last().body.alloy;
+        check(last().route === 'settings/blocks' && !('interval' in after.metrics.targets[targetId])
+            && after.customisations[blockId].order === 0, 'Missing API row defaults');
+        edit(query('[data-id="' + targetId + '"] [data-key=interval]'), '15s');
+        await click(element('alloy-render'));
+        check(last().body.alloy.metrics.targets[targetId].interval === '15s', 'Target override lost');
         if (failure) throw failure;
         proof.dataset.result = 'passed';
         proof.textContent = 'Passed: fresh settings, trust, state, secrets, saved actions, local blocks, typed rows, preview and disabled changes';
