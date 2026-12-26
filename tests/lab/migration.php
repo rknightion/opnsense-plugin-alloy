@@ -325,6 +325,10 @@ function migrateGuest(bool $daemon): void
         $result = $cli('handover', $report['trust'], $report['confirm_remote_writers'] ?? '', ...$destination);
         verifyLab($result['running'] && $result['owner'] === 'handover', 'Unexpected ownership after migration');
         awaitMetric($dir, "plugin-$id");
+        // A restart would mask an inherited lock by closing the original child's descriptors.
+        $receipt = fopen("$dir/stage/release.json", 'r+');
+        verifyLab(flock($receipt, LOCK_EX | LOCK_NB), 'Imported collector retained the handover lock');
+        fclose($receipt);
         if ($daemon) {
             $base = '/var/db/alloy-plugin/private';
             $generation = Migration::read("$base/active.json")['generation'];

@@ -456,6 +456,16 @@ final class Migration
         return $manifest['versions'];
     }
 
+    /** @return resource Held by the CLI for the duration of a mutating command. */
+    public function acquireGuard()
+    {
+        // Use the immutable receipt so rejected approvals create no file.
+        // Close on exec so a service launched during handover or rollback cannot retain the lock.
+        $guard = fopen("$this->work/release.json", 'r+e');
+        insist(flock($guard, LOCK_EX | LOCK_NB), 'concurrent_handover');
+        return $guard;
+    }
+
     private function locked(Closure $fn): mixed
     {
         foreach (['maintenance', 'service', 'writer'] as $name) {
@@ -851,9 +861,7 @@ if (realpath($argv[0]) === __FILE__) {
             };
             insist(count($argv) <= $maxArgs, 'unexpected_arguments');
             if ($action !== 'preflight') {
-                // Use the immutable receipt so rejected approvals create no file.
-                $guard = fopen(__DIR__ . '/release.json', 'r+');
-                insist(flock($guard, LOCK_EX | LOCK_NB), 'concurrent_handover');
+                $guard = $migration->acquireGuard();
             }
             $result = match ($action) {
                 'preflight' => $migration->preflight($argv[2] ?? null),
