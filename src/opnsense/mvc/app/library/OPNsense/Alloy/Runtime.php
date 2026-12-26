@@ -691,6 +691,9 @@ final class Runtime
         if ($journal) {
             if ($journal['phase'] === 'committed') {
                 self::cleanup($journal);
+                if ($action === 'recover') {
+                    return 'succeeded';
+                }
             } elseif ($action === 'boot' || $action === 'recover') {
                 return self::failed($journal);
             } else {

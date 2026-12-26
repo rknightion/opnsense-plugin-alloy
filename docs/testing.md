@@ -25,6 +25,10 @@ Before release, demonstrate fresh installation, UI and API parity, collector enr
 
 Use the [offline appliance acceptance procedure](operations.md) to exercise configuration, delivery and journal recovery. Passing CI alone does not qualify a release.
 
+## Migration and rollback
+
+On a separate clean, disconnected guest build both base packages, then run `just lab-migration`. Revert to a clean snapshot before `just lab-migration daemon`. The daemon fixture reproduces a wildcard listener and refuses active links. Both tests require PHP pcntl and OpenSSL. Each starts a temporary Fleet server and receivers on loopback, checks labelled telemetry before and after the handover, rolls back and checks delivery again. Keep fixture logs private. Revert the guest after each test. The [migration procedure](migration.md) describes the two separate confirmations.
+
 ## Settings page
 
 On the disposable guest, run `just lab-page > /tmp/alloy-ui.html` and transfer only the resulting synthetic page to your development machine. For a portable form check pass the matching core tree's `src/opnsense` directory to `just lab-page`. Open the result in a browser. Require the passed result and record whether the form was native Volt or portable XML. This first exercise substitutes API responses. It checks multiline labels and Fleet attribute names containing equals signs. These maps use a JSON object in the editor to preserve their values. It also loads targets with inherited intervals and block additions with an implicit order of zero.

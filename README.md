@@ -13,6 +13,7 @@ Apply activates the saved revision. Check readiness and delivery separately.
 The renderer supports both modes. To test it against a local Alloy 1.23.0
 binary, run `ALLOY_BIN=/path/to/alloy just check` with PHP 8.5.
 
+Rehearse [migration and rollback](docs/migration.md) before replacing an unmanaged collector.
 There is no qualified release yet. See the [design](docs/design.md) for the
 package and migration plan and [testing guide](docs/testing.md) for the proof required.
 

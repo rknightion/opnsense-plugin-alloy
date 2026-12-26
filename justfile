@@ -39,6 +39,7 @@ test:
     php tests/probe_tls.php
     php tests/service_queue.php
     php tests/ui.php
+    just migration-check
     node --check src/opnsense/www/js/alloy.js
     node --check tests/lab/ui.js
     node --check tests/lab/browser.cjs
@@ -114,3 +115,25 @@ lab-page core='':
 [group('lab')]
 lab-browser chrome page transport:
     node tests/lab/browser.cjs {{ quote(chrome) }} {{ quote(page) }} {{ quote(transport) }}
+
+# Verify literal imports, writer acknowledgement and interrupted handovers.
+[group('check')]
+migration-check:
+    php tests/migration/legacy.php
+    php tests/migration/interrupt.php
+
+# Stage the independently retained importer with the verified package pair.
+[group('package')]
+migration-stage directory:
+    php tools/migrate.php stage {{ quote(directory) }} dist
+
+# Inspect or advance a staged migration. Confirm writers separately for a daemon layout.
+[group('package')]
+migration directory action confirmation='' writers='':
+    php {{ quote(directory) }}/migrate.php {{ quote(action) }} {{ quote(confirmation) }} {{ quote(writers) }}
+
+# Test a direct or daemon launcher on a clean isolated appliance.
+[group('lab')]
+lab-migration layout='direct':
+    [[ {{ quote(layout) }} == direct || {{ quote(layout) }} == daemon ]]
+    php tests/lab/migration.php --disposable-guest {{ if layout == "daemon" { "--daemon" } else { "" } }}
