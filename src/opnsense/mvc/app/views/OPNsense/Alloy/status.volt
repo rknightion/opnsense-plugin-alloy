@@ -2,10 +2,20 @@
 <div id="alloy-status-page">
     <div class="content-box">
         <div class="content-box-main clearfix">
-            <button type="button" class="btn btn-default pull-right">{{ lang._('Refresh status') }}</button>
-            <p role="status" data-updated="{{ lang._('Last checked') }}"
+            <div class="btn-group pull-right">
+                <button type="button" class="btn btn-default" data-refresh>{{ lang._('Refresh status') }}</button>
+                <button type="button" class="btn btn-default" data-toggle-polling aria-describedby="alloy-status-polling"
+                        data-pause="{{ lang._('Pause automatic refresh') }}"
+                        data-resume="{{ lang._('Resume automatic refresh') }}">{{ lang._('Pause automatic refresh') }}</button>
+            </div>
+            <p data-last-check data-updated="{{ lang._('Last checked') }}"
                data-unavailable="{{ lang._('Status unavailable. Check access and connectivity.') }}">{{ lang._('Loading Alloy status…') }}</p>
-            <small>{{ lang._('Read-only status refreshes every 30 seconds while this page is visible.') }}</small>
+            <p role="status" aria-atomic="true" class="sr-only"
+               data-changed="{{ lang._('Alloy status changed.') }}"
+               data-recovered="{{ lang._('Alloy status is available again.') }}"></p>
+            <small id="alloy-status-polling" data-polling-state
+                   data-enabled="{{ lang._('Read-only status refreshes every 30 seconds while this page is visible.') }}"
+                   data-paused="{{ lang._('Automatic refresh is paused.') }}">{{ lang._('Read-only status refreshes every 30 seconds while this page is visible.') }}</small>
         </div>
     </div>
     <div class="row">

@@ -107,6 +107,7 @@ calls(1);
 await respond(running);
 assert.equal(processCell.textContent, 'Running');
 const firstAnnouncement = live.writes;
+assert.equal(firstAnnouncement, 0, 'Initial automatic success should not announce a timestamp');
 const firstCheck = output.writes;
 await advance(29999);
 calls(1);

@@ -22,6 +22,8 @@ The settings form asks Set to return a pending state decision when required. An 
 
 ## Cloud diagnostics
 
+The read-only Status page has a separate automatic refresh control. A manual refresh shares an outstanding request and keeps keyboard focus. The live region announces manual results, changed values, loss of access and recovery. Updating the visible timestamp alone leaves it silent.
+
 The [status API](api.md#service) exposes a fixed set of counters from the active managed child. Use its configured authentication, TLS pin and client identity. Reject incomplete or oversized responses and treat missing evidence as unknown. Keep Fleet load, process readiness and receiver delivery distinct. The read-only page and dashboard share the status privilege. The native log route keeps its core permissions.
 
 ## Reliability changes
