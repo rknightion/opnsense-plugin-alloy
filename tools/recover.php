@@ -117,6 +117,151 @@ function retain(string $source): void
     echo "Retained verified package pair\n";
 }
 
+// Plans describe an already authenticated release. The adapter passes these
+// private copies to pkg so a later change to DIST cannot redirect the update.
+const PENDING = PRIVATE_DIR . '/upgrade-plan.json';
+
+function validateTargets(array $manifests): array
+{
+    $versions = [];
+    foreach (PACKAGES as $name) {
+        $manifest = $manifests[$name];
+        $version = $manifest['version'];
+        requireRecovery($manifest['name'] === $name && preg_match('/^\d+\.\d+\.\d+(?:_\d+)?$/D', $version) === 1
+            && $manifest['abi'] === 'FreeBSD:15:amd64' && $manifest['prefix'] === '/usr/local'
+            && $manifest['origin'] === ($name === 'os-alloy' ? 'opnsense/os-alloy' : 'sysutils/alloy-runtime')
+            && !empty($manifest['scripts']['pre-install']) && !empty($manifest['scripts']['post-install'])
+            && isset($manifest['files']["/usr/local/share/$name/upstream.json"]), 'Unexpected target package metadata');
+        $versions[$name] = $version;
+    }
+    $runtime = $manifests['alloy-runtime'];
+    $plugin = $manifests['os-alloy'];
+    $sha = $runtime['annotations']['alloy_binary_sha256'];
+    requireRecovery(preg_match('/^[a-f0-9]{64}$/D', $sha) === 1
+        && $plugin['annotations']['alloy_binary_sha256'] === $sha
+        && $plugin['annotations']['product_abi'] === '26.7'
+        && $plugin['deps']['alloy-runtime']['version'] === $versions['alloy-runtime']
+        && isset($plugin['files']['/usr/local/etc/rc.d/alloy'], $runtime['files']['/usr/local/bin/alloy'])
+        && !array_intersect_key($plugin['files'], $runtime['files']), 'Incompatible target pair');
+    return $versions;
+}
+
+function checkTargets(array $plan, array $installed): void
+{
+    foreach (PACKAGES as $name) {
+        $package = $plan['packages'][$name];
+        $file = $package['path'];
+        requireRecovery($installed[$name] === $package['version']
+            && is_file($file) && !is_link($file) && hash_file('sha256', $file) === $package['sha256'],
+            'Installed pair or target archive differs from plan');
+    }
+}
+
+function discardPlan(array $plan): void
+{
+    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $plan['id']) === 1, 'Invalid plan ID');
+    $dir = PRIVATE_DIR . '/plan-' . $plan['id'];
+    privatePath($dir);
+    unlink(PENDING);
+    foreach ($plan['packages'] as $package) {
+        requireRecovery(dirname($package['path']) === $dir, 'Wrong plan archive');
+        unlink($package['path']);
+    }
+    rmdir($dir);
+}
+
+function planUpdate(string $action, string $argument): void
+{
+    $maintenance = exclusive('maintenance');
+    $service = exclusive('service');
+    requireRecovery(!file_exists(MAINTENANCE), 'Maintenance is already active');
+    execute(['/bin/pgrep', '-x', 'pkg|pkg-static'], 1);
+    if (file_exists(PENDING)) {
+        $pending = readRecord(PENDING);
+        if ($action === 'cancel-plan') {
+            requireRecovery(hash_equals($pending['id'], $argument), 'Wrong pending plan ID');
+            discardPlan($pending);
+            return;
+        }
+        requireRecovery($pending['expires'] < time(), 'Another package plan is pending');
+        discardPlan($pending);
+    }
+    requireRecovery($action === 'plan', 'No pending plan');
+    $owner = PRIVATE_DIR . '/ownership.json';
+    requireRecovery(!file_exists($owner) || readRecord($owner)['owner'] === 'plugin', 'Plugin does not own this installation');
+    $installed = installedPair();
+    $retained = PRIVATE_DIR . '/packages';
+    $receipt = readRecord("$retained/receipt.json");
+    foreach ($installed as $name => $version) {
+        $base = "$name-$version.pkg";
+        privatePath("$retained/$base");
+        requireRecovery(hash_file('sha256', "$retained/$base") === $receipt[$base], 'Retain the installed pair before planning');
+    }
+    requireRecovery($argument !== '', 'Supply a directory containing the target pair');
+    $source = realpath($argument);
+    requireRecovery($source !== false && is_dir($source) && fileowner($source) === 0 && !(fileperms($source) & 0022),
+        'Use a root-controlled target directory');
+    $archives = glob("$source/*.pkg");
+    requireRecovery(count($archives) === 2, 'Expected exactly two package archives');
+    $release = null;
+    if (file_exists("$source/manifest.json")) {
+        requireRecovery(is_file("$source/manifest.json") && !is_link("$source/manifest.json"), 'Invalid release manifest');
+        $release = json_decode(file_get_contents("$source/manifest.json"), true, flags: JSON_THROW_ON_ERROR);
+        requireRecovery(is_array($release['sha256'] ?? null), 'Missing release digests');
+    }
+    $id = bin2hex(random_bytes(16));
+    $dir = PRIVATE_DIR . "/plan-$id";
+    mkdir($dir, 0700);
+    $plan = ['id' => $id, 'previous' => $installed, 'packages' => []];
+    try {
+        foreach ($archives as $archive) {
+            $base = basename($archive);
+            requireRecovery(is_file($archive) && !is_link($archive) && fileowner($archive) === 0 && !(fileperms($archive) & 0022)
+                && preg_match('/^(alloy-runtime|os-alloy)-(\d+\.\d+\.\d+(?:_\d+)?)\.pkg$/D', $base, $match)
+                && !isset($plan['packages'][$match[1]]), 'Unexpected archive filename or owner');
+            [, $name, $version] = $match;
+            $path = "$dir/$base";
+            copy($archive, $path);
+            chmod($path, 0600);
+            $sha256 = hash_file('sha256', $path);
+            requireRecovery($release === null || ($release['sha256'][$base] ?? '') === $sha256, 'Release checksum mismatch');
+            requireRecovery(execute([PKG, 'query', '-F', $path, '%n %v %q']) === "$name $version FreeBSD:15:amd64",
+                'Archive does not match target filename');
+            $manifests[$name] = json_decode(execute(['/usr/bin/tar', '-xOf', $path, '+MANIFEST']), true, flags: JSON_THROW_ON_ERROR);
+            $plan['packages'][$name] = compact('path', 'version', 'sha256');
+        }
+        $versions = validateTargets($manifests);
+        requireRecovery($versions !== $installed, 'The requested pair is already installed');
+        foreach ($versions as $name => $version) {
+            requireRecovery($plan['packages'][$name]['version'] === $version
+                && in_array(execute([PKG, 'version', '-t', $installed[$name], $version]), ['<', '='], true), 'Refusing an unplanned downgrade');
+        }
+        $plan['expires'] = time() + 900;
+        record(PENDING, $plan);
+        echo json_encode($plan, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+    } finally {
+        if (!file_exists(PENDING)) {
+            foreach (glob("$dir/*.pkg") as $path) {
+                unlink($path);
+            }
+            rmdir($dir);
+        }
+    }
+}
+
+function verifyPlan(array $marker): void
+{
+    $plan = $marker['plan'];
+    requireRecovery($marker['phase'] === 'upgrading' && $marker['id'] === $plan['id'], 'Wrong reconciliation plan');
+    $installed = installedPair();
+    checkTargets($plan, $installed);
+    foreach ($installed as $name => $version) {
+        $archive = $plan['packages'][$name]['path'];
+        privatePath($archive);
+        verifyPackage($name, $version, $archive);
+    }
+}
+
 function statePath(array $marker): ?string
 {
     $path = $marker['active']['storage'] ?? null;
@@ -212,6 +357,10 @@ function restore(string $dir, array $marker): void
     echo "Restored package pair, state and configuration\n";
 }
 
+if (realpath($argv[0]) !== __FILE__) {
+    return;
+}
+
 umask(0077);
 set_error_handler(static function (): never {
     throw new RuntimeException('Recovery I/O failed');
@@ -220,11 +369,22 @@ try {
     requireRecovery(PHP_OS === 'FreeBSD', 'Requires FreeBSD');
     privatePath(PRIVATE_DIR);
     [$script, $action, $argument] = $argv + [1 => '', 2 => ''];
+    if (in_array($action, ['plan', 'cancel-plan'], true)) {
+        planUpdate($action, $argument);
+        exit(0);
+    }
     if ($action === 'retain' && is_dir($argument)) {
         retain($argument);
         exit(0);
     }
-    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $argument) === 1, 'Use retain DIR, backup ID or restore ID');
+    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $argument) === 1, 'Use retain DIR, plan DIR, cancel-plan ID, backup ID or restore ID');
+    if ($action === 'verify-plan') {
+        // Called only by the deferred worker, which holds the recovery lock.
+        $marker = readRecord(MAINTENANCE);
+        requireRecovery($marker['id'] === $argument, 'Wrong plan ID');
+        verifyPlan($marker);
+        exit(0);
+    }
     $recovery = exclusive('recovery');
     if ($action === 'restore') {
         execute(['/usr/bin/pgrep', '-x', 'pkg|pkg-static'], 1);
