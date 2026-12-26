@@ -8,6 +8,8 @@ Run `just check` with PHP 8.5, Node.js and just. The tests exercise Fleet suppre
 
 ## Native qualification
 
+The [qualification log](qualification.md) records the observed results and package digests for the development builds.
+
 Use `just verify-runtime /path/to/alloy-freebsd-amd64.zip` to check both upstream
 digests locally. In a **clean disposable FreeBSD 15.1 amd64 guest** with bash,
 just, PHP 8.5, pkg and root certificates, run `just package-runtime` as root.

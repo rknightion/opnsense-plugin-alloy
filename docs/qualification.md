@@ -1,0 +1,52 @@
+# Appliance qualification log
+
+These are development builds tested on 26 December 2026. They establish what worked on each build. A production release still needs its own qualification.
+
+The disposable guests ran OPNsense 26.7.11p3, FreeBSD 15.1-RELEASE-p8 amd64 and PHP 8.5.14. External interfaces stayed disconnected. The test services used synthetic identities, loopback HTTPS and local receivers. The runtime was Grafana's FreeBSD amd64 release of Alloy 1.23.0. The [runtime pin](../packaging/upstream.json) records the upstream commit, archive, binary and licence digests.
+
+## Results
+
+| Build | Exercise | Observed result |
+| --- | --- | --- |
+| A | Fresh installation from a signed local repository | With an empty catalogue database the trusted fingerprint exposed exactly two packages. An unrelated fingerprint produced a trust error and exposed neither. Installing `os-alloy` through pkg pulled in the runtime. Retaining the pair succeeded. |
+| A | `php tests/lab/acceptance.php --disposable-guest` | Fleet suppressed local inputs. A local Apply produced a labelled Prometheus sample and matching Loki entry. Malformed and duplicate blocks were rejected. Reapplying preserved the active generation and PID. |
+| A | `php tests/lab/lifecycle.php --disposable-guest` | Recovered from five interrupted phases. A newer revision became ready. Replaying committed cleanup preserved the running child. |
+| B | Paired package upgrade and actual appliance reboot | A stopped service stayed stopped through the upgrade. There was no maintenance hold. On reboot the service account survived, Alloy was ready and healthy and the active revision matched the saved revision. |
+| C | `php tests/lab/migration.php --disposable-guest --daemon` | The legacy, imported and restored collectors authenticated to the simulated Fleet service. The receiver checked labelled metrics and logs in all three phases. The plugin narrowed the legacy listener to loopback. |
+| C | Fleet unavailable, interrupted Apply and rollback | With the old process stopped and Fleet returning HTTP 503, a fresh start produced a new scrape and matching write from the cached configuration. Rollback cleared the service journal and restored the legacy files, original queue and launch state. Newer data remained separate. |
+| D | Native catalogue and bundle tests | Both packages carried the reviewed source revision. Bundling rejected an incorrect revision on either package. The emitted repository definition, with local transport and trust paths, passed pkg verification and rejected an unrelated fingerprint. |
+
+The [offline acceptance procedure](operations.md), [browser and API tests](testing.md), [handover procedure](migration.md) and [catalogue instructions](distribution.md) describe how to repeat each exercise. A wrapper that waits for all descendants can remain open after a successful check because configd and Alloy are long-running daemons. Verify service state and stop the fixture cleanly before discarding the guest.
+
+### Build identities
+
+Each entry lists the source commit, runtime SHA-256 and plugin SHA-256 in order. A, C and D used `alloy-runtime-1.23.0` and `os-alloy-1.0.0`. B used revision 4 of each. These are hashes of the exact test packages. Rebuilding a package can change its digest.
+
+```text
+A  69dc53c21f74293d57296c1c985e72ca9cc3e65f
+   a5ffee235fc25a59d11fa9218f0d942bf650c1785d98cc6f3ec477c7ca593eec
+   a2e2d604ea895ad8d0261dcdb0a2a547ce9ff43cdbbcc6e03ecdf69d27adf7aa
+B  7d48d748c654e0cc8937247902c0087d82a6e203
+   808f334825ec9970a05dcc6c4b09d296726edc8fe81abe95e1216a5ffc79b033
+   b33e3fe71a1a88993c899968a907447084f338b5f4e8b4bb63ade46809e595e0
+C  8bf29cef54127001c1ea596f6d83add89b0e87f5
+   7e3af844be7a2b7d22afb2b1aa393b53644959aa09762e288f718637c8e19279
+   a1f9bc3599dd4a47c4690bf396d4bb6ce386b48d61d6b7bc11d278e4130a9a8a
+D  82cf06ad20648f74da6d7c63ce3ca6289e1ca3b3
+   521cb10d31b1cbc1b84e6e3b4d585ba83370a46c380f6d8c9f057c4735d0be32
+   45330b80361a53d45d163fa700baa1103c784f028b995b9cf0fd471d8e25ad01
+```
+
+## Additional development checks
+
+- Chrome exercised the native form and saved public preview and live debugging through the authenticated guest API. It checked the new revision and masked values. Separate browser fixtures exercised Fleet trust, guided local fields, optional target intervals, block order and complex labels.
+- Temporary API accounts exercised blank credential retention, explicit clear, stale edits and read-only denial. Restoring an older plugin configuration on the same storage blocked a stale process and recovered the saved settings.
+- An earlier upgrade reached a rollback hold. The retained recovery tool restored the previous package pair. Reapplying returned the service to health. The corrected reconciliation path then passed the paired upgrade in B.
+- Removing the packages stopped the collector and retained settings and data. The direct-launch migration fixture also verified labelled metrics before handover, after import and after rollback.
+- The track selector accepted OPNsense 26.7 on FreeBSD 15 amd64 and rejected the unqualified 27.1 series.
+
+## Before a live handover
+
+Repeat the complete matrix on one retained release pair. Verify the signed HTTPS feed, an actual upstream version transition through Firmware, the interactive WebGUI login and a complete appliance rebuild from backup. Measure CPU, memory, disk reserve, queue growth, interruption and replay under the intended load.
+
+Use a dedicated Grafana Cloud test identity to verify enrolment and both writers independently. Obtain explicit approval for the endpoint, privileges, exported variables, listener change, downtime and rollback window. Keep the old writer authoritative until the [handover steps](migration.md) start. A live migration, signing root and hosted feed have separate approval decisions.

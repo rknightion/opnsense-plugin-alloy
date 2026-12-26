@@ -17,7 +17,8 @@ Rehearse [migration and rollback](docs/migration.md) before replacing an unmanag
 There is no qualified release yet. See the [design](docs/design.md) for the
 package and migration plan and [testing guide](docs/testing.md) for the proof required.
 The [distribution guide](docs/distribution.md) covers offline lab bundles,
-catalogue signing and the separate client trust setup.
+catalogue signing and the separate client trust setup. See the
+[appliance qualification log](docs/qualification.md) for tested builds and open checks.
 
 Run `just` to list tasks and `just check` for portable checks.
 The [native test](docs/testing.md) packages and exercises Grafana's FreeBSD
