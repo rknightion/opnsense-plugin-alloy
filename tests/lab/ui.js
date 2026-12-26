@@ -19,8 +19,13 @@
     let nextJob;
     let lostReply = false;
     let status = {};
+    let holdStatus;
     let invalid;
     let failure;
+    const accessibility = [];
+    function expectAccessible(condition, message) {
+        if (!condition) accessibility.push(message);
+    }
 
     function check(condition, message) {
         if (!condition) throw new Error(message);
@@ -118,7 +123,9 @@
 
     $.ajax = request => {
         try {
-            return Promise.resolve(respond(request));
+            const response = respond(request);
+            if (holdStatus && request.url.endsWith('/service/status')) return holdStatus.then(() => response);
+            return Promise.resolve(response);
         } catch (error) {
             fail(error);
             return Promise.reject(error);
@@ -127,8 +134,8 @@
 
     const last = () => requests.at(-1);
     const tick = () => new Promise(resolve => setTimeout(resolve, 10));
-    async function wait(test, message) {
-        for (let i = 0; i < 100; i++) {
+    async function wait(test, message, attempts = 100) {
+        for (let i = 0; i < attempts; i++) {
             if (failure) throw failure;
             if (test()) return;
             await tick();
@@ -155,13 +162,40 @@
         const before = applies();
         const statusCalls = () => requests.filter(r => r.route === 'service/status').length;
         const initialStatus = statusCalls();
+        const pending = element('alloy-pending');
+        expectAccessible(pending.getAttribute('role') === 'status' && pending.textContent, 'Pending warning is not polite');
+        const changes = [];
+        const observer = new MutationObserver(records => changes.push(...records));
+        observer.observe(pending, {childList: true, characterData: true, subtree: true});
+        let release;
+        holdStatus = new Promise(resolve => { release = resolve; });
+        refresh.focus();
         refresh.click();
         refresh.click();
         await tick();
+        expectAccessible(document.activeElement === refresh && !refresh.disabled, 'Refresh lost keyboard access during request');
+        holdStatus = null;
+        release();
+        await tick();
         check(statusCalls() === initialStatus + 1 && !refresh.disabled, 'Concurrent status refreshes were not coalesced');
+        expectAccessible(document.activeElement === refresh, 'Refresh lost focus');
+        expectAccessible(!changes.length, 'Unchanged warning repeated');
+        status = {rejected_revision: 'test-revision'};
+        refresh.click();
+        const link = query('#alloy a');
+        link.focus();
+        await tick();
+        observer.disconnect();
+        check(document.activeElement === link, 'Refresh took focus back');
+        check(changes.length && pending.textContent.includes('test-revision'), 'New warning missing');
+        status = {};
         nextJob = {result: 'pending'};
         lostReply = true;
-        await click(apply);
+        apply.focus();
+        apply.click();
+        link.focus();
+        await idle();
+        check(document.activeElement === link, 'Service submission took focus back');
         check(last().route === 'service/status' && last().body.request_id === job.id && apply.disabled,
             'Lost submission did not check the original request');
         const now = Date.now;
@@ -194,12 +228,14 @@
         check(job === interrupted, 'Cancelled recovery submitted');
         window.confirm = () => true;
         nextJob = {result: 'pending'};
+        recover.focus();
         await click(recover);
         check(requests.at(-2).route === 'service/recover' && recover.disabled, 'Duplicate recovery permitted');
         status = {};
         job.result = 'succeeded';
         await click(refresh);
         check(recover.hidden, 'Recovery did not refresh availability');
+        expectAccessible(document.activeElement === element('alloy-operation'), 'Hidden Recover lost focus');
         nextJob = {result: 'conflict', reason: 'apply_required'};
         await click(query('[data-service="start"]'));
         check(/apply saved settings/i.test(message()) && !message().includes('apply_required'), 'Missing conflict guidance');
@@ -249,7 +285,11 @@
         await click(query('[data-setup="local"]'));
         check(document.activeElement === element('metrics.enabled') && element('fleet.id').matches(':disabled'),
             'Local setup did not select its mode');
+        const incomplete = element('alloy-incomplete');
+        expectAccessible(!incomplete.hidden && !incomplete.textContent && incomplete.getAttribute('role') === 'status',
+            'Missing fields have no pre-existing polite status');
         await click(element('logs.enabled'));
+        check(!incomplete.hidden && incomplete.querySelector('[data-required="logs.sources"]'), 'Missing fields not exposed');
         await click(query('[data-required="logs.sources"]'));
         check(document.activeElement === query('[data-add="logs.files"]'), 'Missing source link failed');
         await click(element('logs.enabled'));
@@ -358,10 +398,30 @@
             'Expected one opted-in set for an ordinary save, got ' + submits.map(r => r.route).join());
 
         window.confirm = () => true;
-        edit(element('alloy-storage'), '/var/db/fixture');
+        await click(element('alloy-tab-general'));
+        const storage = element('alloy-storage');
+        storage.closest('details').open = true;
+        const move = query('[data-service="moveStorage"]');
+        edit(storage, 'relative');
+        move.focus();
+        await click(move);
+        check(document.activeElement === storage, 'Service focus overrode the storage validation error');
+        edit(storage, '/var/db/fixture');
         for (const action of ['apply', 'stop', 'start', 'restart', 'moveStorage']) {
-            await click(query('[data-service="' + action + '"]'));
-            await wait(() => element('alloy-operation').textContent === action + ': succeeded', 'Status polling failed');
+            const control = query('[data-service="' + action + '"]');
+            control.focus();
+            check(document.activeElement === control, 'Cannot focus ' + action);
+            nextJob = {result: 'pending'};
+            await click(control);
+            const result = element('alloy-operation');
+            expectAccessible(control.disabled && document.activeElement === result, action + ' lost focus while pending');
+            job.result = 'succeeded';
+            if (action === 'stop') element('alloy-refresh').focus();
+            else element('alloy-refresh').click();
+            await wait(() => result.textContent === action + ': succeeded', 'Status polling failed', 300);
+            await idle();
+            expectAccessible(document.activeElement === (action === 'stop' ? element('alloy-refresh') : result),
+                action + ' lost focus after polling');
         }
         check(requests.some(r => r.route === 'service/moveStorage' && r.body.target === '/var/db/fixture'), 'Storage target');
         // The last job completed. Subsequent page loads request service status without a job ID.
@@ -370,6 +430,22 @@
         await click(query('[data-clear="fleet.token"]'));
         edit(element('general.mode'), 'local');
         check(element('fleet.id').matches(':disabled') && !element('metrics.enabled').matches(':disabled'), 'Local isolation');
+        for (const prefix of ['metrics.', 'logs.']) {
+            await click(element('alloy-tab-local'));
+            const customise = query('[data-blocks="' + prefix + '"]');
+            customise.focus();
+            await click(customise);
+            expectAccessible(document.activeElement === element('advanced.target') && element('alloy-advanced').classList.contains('active'),
+                prefix + ' Customise lost focus');
+        }
+        await click(element('alloy-tab-local'));
+        const logs = query('[data-blocks="logs."]');
+        logs.focus();
+        logs.click();
+        const link = query('#alloy a');
+        link.focus();
+        await idle();
+        check(document.activeElement === link, 'Customise took focus back');
         await click(query('[data-blocks=""]'));
         check(Array.from(element('advanced.target').options).some(item => item.value === 'local.additional'), 'Local catalogue');
         await click(query('[data-add="arguments"]'));
@@ -445,6 +521,7 @@
         check(document.activeElement === element('logs.labels')
             && !element('alloy-feedback').textContent.includes('SYNTHETIC'), 'Local map error echoed draft text');
         if (failure) throw failure;
+        check(!accessibility.length, accessibility.join(', '));
         proof.dataset.result = 'passed';
         proof.textContent = 'Passed onboarding, keyboard tabs, single-request save, state expiry, trust, service recovery, linked row undo, typed rows, preview, disabled drafts and validation hints';
     }
