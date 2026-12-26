@@ -498,7 +498,7 @@ function restore(string $dir, array $marker): void
     echo "Restored package pair, state and configuration\n";
 }
 
-if (realpath($argv[0]) !== __FILE__) {
+if (realpath($argv[0] ?? '') !== __FILE__) {
     return;
 }
 

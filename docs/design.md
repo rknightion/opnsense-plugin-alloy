@@ -220,6 +220,8 @@ Implemented lifecycle diagnostics record a fixed failure phase and reason in the
 
 ## Migration, rollback and automation
 
+Source staging loads the package and recovery helpers inside the importer. Their CLI entry points run only when invoked directly. Staging copies the matching package pair and verifies the receipt before any handover can begin.
+
 Implemented CLI guidance separates usage errors, offline staging, read-only preflight and refused transfers from recovery of a journalled handover. Help and argument checks run before platform, privilege and release checks. Only the staged journal and ownership records determine how to resume.
 
 Each mutating migration command holds an exclusive lock on its staged release receipt. The descriptor closes on exec so the supervisor and collector can keep running while the next command verifies delivery and commits ownership.

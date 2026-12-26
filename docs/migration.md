@@ -42,6 +42,8 @@ Review these changes before you proceed.
 
 ## Stage and inspect
 
+The published migration archive is already staged. If you build from the matching release source on OPNsense, put the verified package pair in `dist/` and run `just migration-stage /root/alloy-handover/release` as root with a private parent directory and a new destination. After it verifies the receipt, continue with preflight in that directory. Staging leaves the running collector in place.
+
 Arrange a maintenance window and a rollback window. Back up the firewall and legacy files privately. Pause competing automation. Record the current listener, boot settings, collector identity, last received metrics and last received log entry. Keep the original writer authoritative during preflight.
 
 1. Check [appliance compatibility](distribution.md#check-the-appliance). From the matching [GitHub release](https://github.com/rknightion/opnsense-plugin-alloy/releases), obtain `alloy-migration.tar.gz`, `manifest.json` and `SHA256SUMS`. Verify their provenance before running code as root. The archive includes both packages.
