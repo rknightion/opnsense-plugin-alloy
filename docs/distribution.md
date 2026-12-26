@@ -37,9 +37,8 @@ php -m | grep -x pcntl
 | Architecture | `amd64` |
 | PHP | `8.5` with `pcntl` |
 
-[Release v1.0.0_4](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_4)
-was tested on OPNsense 26.7.11p3. Wait for a compatible release if any check
-differs. Forcing a different package architecture bypasses a compatibility check.
+Wait for a compatible release if any check differs. Forcing a different
+package architecture bypasses a compatibility check.
 
 ### Verify and install the trust files
 
@@ -53,7 +52,8 @@ the download. The SHA-256 fingerprint for this feed is
 The following block checks the archive against the release checksums, then
 compares both trust files with the expected contents before installing them.
 It refuses to replace an existing trust directory or repository definition.
-If either exists, inspect it before proceeding.
+If either exists, inspect it before proceeding. Replace `<release-tag>` with
+the tag of the matching [release](https://github.com/rknightion/opnsense-plugin-alloy/releases).
 
 ```sh
 (
@@ -61,7 +61,7 @@ If either exists, inspect it before proceeding.
     umask 077
     work=$(mktemp -d /root/alloy-bootstrap.XXXXXX)
     cd "$work"
-    release=https://github.com/rknightion/opnsense-plugin-alloy/releases/download/v1.0.0_4
+    release='https://github.com/rknightion/opnsense-plugin-alloy/releases/download/<release-tag>'
     fetch "$release/SHA256SUMS"
     fetch "$release/alloy-bootstrap.tar.gz"
     digest=$(awk '$2 == "alloy-bootstrap.tar.gz" {print $1}' SHA256SUMS)
@@ -111,8 +111,8 @@ Check the update output for signature or download errors even if `pkg` exits
 successfully. For this release the query must print exactly these two lines.
 
 ```text
-alloy-runtime 1.23.0_4
-os-alloy 1.0.0_4
+alloy-runtime 1.23.0_5
+os-alloy 1.0.0_5
 ```
 
 If you see a trust error, check the URL and fingerprint against the verified
