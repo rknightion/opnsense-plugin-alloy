@@ -4,6 +4,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../tools/repository.php';
+
 chdir(__DIR__ . '/..');
 
 function expect(bool $condition, string $reason): void
@@ -110,6 +112,24 @@ expect($track['opnsense'] === '26.7' && $track['abi'] === $release['abi'] && $tr
 run([...$selector, 'unknown', $release['abi']], 1);
 run([...$selector, '26.7', 'unknown'], 1);
 echo "Supported release track selected and unsupported targets refused\n";
+
+foreach (['packages.example.invalid', 'example.github.io/example-alloy'] as $location) {
+    $config = catalogueBootstrap($location, '26.7/FreeBSD-15-amd64');
+    expect(str_contains($config, "url: \"https://$location/26.7/FreeBSD-15-amd64\""),
+        "Incorrect bootstrap URL for $location");
+}
+foreach (['https://example.github.io/project', 'example.github.io:443/project', 'example.github.io/',
+    'example.github.io/.', 'example.github.io/..', 'example.github.io/project/extra', 'example.github.io/%2e%2e',
+    'example.github.io/project?query', 'example.github.io/project#fragment', 'example.github.io/a"b'] as $location) {
+    try {
+        catalogueBootstrap($location, '26.7/FreeBSD-15-amd64');
+    } catch (RuntimeException $error) {
+        expect(str_starts_with($error->getMessage(), 'Expected a hostname'), $error->getMessage());
+        continue;
+    }
+    throw new RuntimeException("Accepted invalid catalogue location $location");
+}
+echo "Catalogue URLs preserve the optional project path and reject invalid inputs\n";
 
 if ($argc === 1) {
     exit(0);

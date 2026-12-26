@@ -146,22 +146,31 @@ function signDigest(): void
     echo "SIGNATURE\n", $signature, "\nCERT\n", $public, "END\n";
 }
 
-function signCatalogue(string $source, string $destination, string $pem, string $host): void
+function catalogueBootstrap(string $location, string $track): string
 {
+    [$host, $project] = array_pad(explode('/', $location, 2), 2, null);
     checkRepository(filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false
-        && str_contains($host, '.'), 'Expected a hostname without protocol, path or port');
+        && str_contains($host, '.') && ($project === null || (
+            preg_match('/\A[A-Za-z0-9._-]+\z/', $project) === 1 && !in_array($project, ['.', '..'], true)
+        )), 'Expected a hostname with an optional project path and without a scheme or port');
+    return strtr(file_get_contents(TEMPLATES . '/Alloy.conf.in'), ['%%HOST%%' => $location, '%%TRACK%%' => $track]);
+}
+
+function signCatalogue(string $source, string $destination, string $pem, string $location): void
+{
+    $inputs = releaseInputs();
+    $track = $inputs['track']['path'];
+    $bootstrap = catalogueBootstrap($location, $track);
     $key = realpath($pem);
     checkRepository($key !== false && is_file($key) && !is_link($pem) && !(fileperms($key) & 0077)
         && !str_starts_with($key, realpath(REPO) . '/')
         && !str_starts_with($key, realpath($source) . '/'), 'Use a private key outside the workspace and release bundle');
     $report = repositoryJson("$source/manifest.json");
-    $inputs = releaseInputs();
     $inputs['source_commit'] = sourceRevision();
     foreach ($inputs as $field => $value) {
         checkRepository($report[$field] === $value, 'Bundle does not match the reviewed release');
     }
     $base = newDirectory($destination);
-    $track = $inputs['track']['path'];
     $dir = "$base/www/$track";
     $target = newDirectory("$dir/All");
     foreach (copyPair($source, $target, $inputs) as $file => $digest) {
@@ -180,8 +189,7 @@ function signCatalogue(string $source, string $destination, string $pem, string 
     newDirectory("$base/bootstrap/revoked");
     file_put_contents("$trust/Alloy", str_replace('%%SHA256%%', hash('sha256', $public),
         file_get_contents(TEMPLATES . '/fingerprint.in')));
-    file_put_contents("$base/bootstrap/Alloy.conf", strtr(file_get_contents(TEMPLATES . '/Alloy.conf.in'),
-        ['%%HOST%%' => $host, '%%TRACK%%' => $track]));
+    file_put_contents("$base/bootstrap/Alloy.conf", $bootstrap);
     echo "Signed offline catalogue. Provision bootstrap separately. Public key SHA256 ", hash('sha256', $public), "\n";
 }
 
@@ -195,7 +203,7 @@ if (realpath($argv[0]) === __FILE__) {
             'bundle' => bundle($argv[2], $argv[3]),
             'sign' => signCatalogue($argv[2], $argv[3], $argv[4], $argv[5]),
             'sign-digest' => signDigest(),
-            default => throw new RuntimeException('Use track FAMILY ABI, bundle DIST OUTPUT or sign BUNDLE OUTPUT PEM HOST'),
+            default => throw new RuntimeException('Use track FAMILY ABI, bundle DIST OUTPUT or sign BUNDLE OUTPUT PEM HOST[/PROJECT]'),
         };
     } catch (Throwable $error) {
         fwrite(STDERR, $error->getMessage() . "\n");

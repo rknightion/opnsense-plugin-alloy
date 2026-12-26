@@ -8,13 +8,12 @@ require_once __DIR__ . '/../tools/repository.php';
 
 // FreeBSD only. Build the candidate pair first. Every pkg client below uses
 // empty, private repo, database and cache directories, never the system ones.
-function refresh(string $base, string $catalogue, string $trust, bool $expected): void
+function refresh(string $base, string $catalogue, string $trust, string $url, bool $expected): void
 {
     $repos = newDirectory("$base/repos");
     $db = newDirectory("$base/db");
     $cache = newDirectory("$base/cache");
     $config = file_get_contents("$trust/Alloy.conf");
-    $url = 'https://packages.example.invalid/' . releaseInputs()['track']['path'];
     $fingerprints = '/usr/local/etc/pkg/fingerprints/Alloy';
     checkRepository(str_contains($config, '"' . $url . '"') && str_contains($config, '"' . $fingerprints . '"'),
         'Unexpected bootstrap URL or trust path');
@@ -48,6 +47,13 @@ function refresh(string $base, string $catalogue, string $trust, bool $expected)
         $expectedPackages[] = "$name $version";
     }
     checkRepository($packages === $expectedPackages, 'The signed catalogue must contain exactly the reviewed pair');
+    repositoryRun([...$pkg, 'fetch', '-U', '-y', '-r', 'Alloy', '-o', "$base/fetched", '-a']);
+    foreach (releaseInputs()['packages'] as $name => $version) {
+        $file = "All/$name-$version.pkg";
+        $fetched = "$base/fetched/$file";
+        checkRepository(is_file($fetched) && hash_file('sha256', $fetched) === hash_file('sha256', "$catalogue/$file"),
+            "Fetched package differs from signed source: $file");
+    }
 }
 
 function rejectStalePair(string $dir): void
@@ -86,14 +92,17 @@ try {
     require_once "$dir/bundle/migrate.php";
     $migration = new Migration("$dir/bundle", new MigrationHost());
     checkRepository($migration->verifyRelease() === releaseInputs()['packages'], 'Migration receipt did not match the pair');
-    signCatalogue("$dir/bundle", "$dir/output", $key, 'packages.example.invalid');
-    $catalogue = "$dir/output/www/" . releaseInputs()['track']['path'];
+    $location = 'example.github.io/example-alloy';
+    repositoryRun([PHP_BINARY, REPO . '/tools/repository.php', 'sign', "$dir/bundle", "$dir/output", $key, $location]);
+    $track = releaseInputs()['track']['path'];
+    $catalogue = "$dir/output/www/$track";
     $trust = "$dir/output/bootstrap";
-    refresh("$dir/good", $catalogue, $trust, true);
+    $url = "https://$location/$track";
+    refresh("$dir/good", $catalogue, $trust, $url, true);
     file_put_contents("$trust/trusted/Alloy", str_replace('%%SHA256%%', str_repeat('0', 64),
         file_get_contents(TEMPLATES . '/fingerprint.in')));
-    refresh("$dir/bad", $catalogue, $trust, false);
-    echo "Verified the signed package pair and rejected another trust root\n";
+    refresh("$dir/bad", $catalogue, $trust, $url, false);
+    echo "Verified the project-site bootstrap, fetched the signed pair and rejected another trust root\n";
 } finally {
     repositoryRun(['/bin/rm', '-rf', $dir]);
 }
