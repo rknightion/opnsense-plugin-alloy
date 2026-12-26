@@ -117,12 +117,12 @@ final class Config
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split($hex, 4));
     }
 
-    public static function move(string $target): array
+    public static function move(string $target, string $revision): array
     {
         $snapshot = self::snapshot();
         Catalogue::check(Catalogue::path($target), 'general.storage');
         $snapshot['alloy']['general']['storage'] = $target;
-        $snapshot['revision'] = self::revision();
+        $snapshot['revision'] = $revision;
         self::restore($snapshot);
         return self::snapshot();
     }

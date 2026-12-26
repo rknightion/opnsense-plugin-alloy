@@ -81,7 +81,7 @@ final class Runtime
 
     private static function checkReceipt(array $snapshot): bool
     {
-        if (self::restored($snapshot)) {
+        if (self::restored($snapshot) && !self::interruptedMove($snapshot)) {
             self::put('restore', ['revision' => $snapshot['revision']]);
         }
         if (self::get('restore')) {
@@ -131,6 +131,10 @@ final class Runtime
         Candidates::init();
         return self::lock('writer', function () use ($fn) {
             self::ownership();
+            $journal = self::get('journal');
+            if (isset($journal['move']) && $journal['phase'] !== 'committed') {
+                throw new DomainException('recovery_required');
+            }
             if (self::get('maintenance')) {
                 throw new DomainException('maintenance');
             }
@@ -515,7 +519,7 @@ final class Runtime
 
     private static function phase(array $transaction, string $phase): void
     {
-        self::put('journal', ['phase' => $phase, 'request' => self::$request] + $transaction);
+        self::put('journal', ['phase' => $phase, 'request' => $transaction['request'] ?? self::$request] + $transaction);
     }
 
     private static function finish(array $transaction, string $result): string
@@ -673,7 +677,10 @@ final class Runtime
         }
         $snapshot = self::lock('writer', function () {
             $current = Config::locked(fn() => Config::snapshot());
-            self::checkReceipt($current);
+            $journal = self::get('journal');
+            if (!self::checkReceipt($current) && isset($journal['move']) && $journal['phase'] !== 'committed') {
+                throw new DomainException('restore_required');
+            }
             return $current;
         });
         if ($revision !== null && $snapshot['revision'] !== $revision) {
@@ -735,7 +742,7 @@ final class Runtime
             'ready' => self::probe($active, $child),
             'health' => !$child ? 'unknown' : (self::probe($active, $child, 'healthy') ? 'healthy' : 'unhealthy'),
             'fleet' => 'unknown', 'delivery' => 'unknown',
-            'restore_required' => self::restored($snapshot) || (bool)self::get('restore'),
+            'restore_required' => (self::restored($snapshot) && !self::interruptedMove($snapshot)) || (bool)self::get('restore'),
             'rejected_revision' => self::get('rejected')['revision'] ?? null,
             'maintenance' => self::get('maintenance')['phase'] ?? null,
             'recovery' => self::get('journal')['phase'] ?? null,
@@ -1101,6 +1108,7 @@ final class Runtime
         self::storageRoot($target);
         $snapshot = $before;
         $snapshot['alloy']['general']['storage'] = $target;
+        $snapshot['revision'] = self::uuid();
         return self::apply($snapshot, false, compact('target', 'before', 'prior'));
     }
 
@@ -1135,31 +1143,69 @@ final class Runtime
         Candidates::check(self::inventory($new) === $inventory);
         self::run(['/usr/sbin/chown', '-R', $user . ($user === 'root' ? ':wheel' : ':alloy'), $new]);
         Candidates::sync($move['target']);
-        $record = ['storage' => $new, 'identity' => $move['prior']['identity'], 'user' => $user];
-        self::put('state-' . $before['state'], $record);
-        return self::lock('writer', fn() => Config::locked(function () use ($before, $move) {
+        self::put('state-' . $before['state'], self::moveMarker($transaction));
+        return self::lock('writer', fn() => Config::locked(function () use ($before, $move, $transaction) {
             Candidates::check(self::digest(Config::snapshot()) === self::digest($before));
-            $after = Config::move($move['target']);
+            self::phase($transaction, 'moving');
+            $after = Config::move($move['target'], $transaction['new']['revision']);
+            Candidates::check(self::digest($after) === self::digest(self::moveTarget($transaction)));
             self::receipt($after);
             return $after;
         }));
+    }
+
+    private static function moveMarker(array $transaction): array
+    {
+        return [
+            'storage' => $transaction['new']['storage'],
+            'identity' => $transaction['move']['prior']['identity'],
+            'user' => $transaction['new']['user'],
+        ];
+    }
+
+    private static function moveTarget(array $transaction): array
+    {
+        $target = $transaction['move']['before'];
+        $target['alloy']['general']['storage'] = $transaction['move']['target'];
+        $target['revision'] = $transaction['new']['revision'];
+        return $target;
+    }
+
+    /** Only bridge the two known settings writes while their preceding receipt is still current. */
+    private static function interruptedMove(array $snapshot): bool
+    {
+        $journal = self::get('journal');
+        if (!isset($journal['move']) || !in_array($journal['phase'], ['moving', 'undoing'], true)) {
+            return false;
+        }
+        $before = $journal['move']['before'];
+        $after = self::moveTarget($journal);
+        $undo = $journal['phase'] === 'undoing';
+        return $before['revision'] !== $after['revision']
+            && self::digest($snapshot) === self::digest($undo ? $before : $after)
+            && !self::restored($undo ? $after : $before)
+            && self::get('state-' . $before['state']) === self::moveMarker($journal);
     }
 
     private static function undoMove(array $transaction): void
     {
         $move = $transaction['move'];
         $before = $move['before'];
-        self::lock('writer', fn() => Config::locked(function () use ($move, $before) {
+        self::lock('writer', fn() => Config::locked(function () use ($move, $before, $transaction) {
             $snapshot = Config::snapshot();
-            if ($snapshot['alloy']['general']['storage'] === $move['target']) {
-                $expected = $before;
-                $expected['alloy']['general']['storage'] = $move['target'];
-                $expected['revision'] = $snapshot['revision'];
-                Candidates::check(self::digest($expected) === self::digest($snapshot));
+            $key = 'state-' . $before['state'];
+            $marker = self::get($key);
+            Candidates::check($marker === $move['prior'] || $marker === self::moveMarker($transaction));
+            if (self::digest($snapshot) !== self::digest($before)) {
+                Candidates::check(self::digest(self::moveTarget($transaction)) === self::digest($snapshot));
+                self::phase($transaction, 'undoing');
                 Config::restore($before);
-                self::receipt(Config::snapshot());
+                Candidates::check(self::digest(Config::snapshot()) === self::digest($before));
             }
-            self::put('state-' . $before['state'], $move['prior']);
+            self::receipt($before);
+            if ($marker !== $move['prior']) {
+                self::put($key, $move['prior']);
+            }
         }));
     }
 }
