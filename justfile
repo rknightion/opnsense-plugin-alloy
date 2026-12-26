@@ -147,10 +147,11 @@ migration-check:
 migration-stage directory:
     php tools/migrate.php stage {{ quote(directory) }} dist
 
-# Inspect or advance a staged migration. Confirm writers separately for a daemon layout.
+# Inspect or advance a staged migration, with optional storage for a daemon layout.
 [group('package')]
-migration directory action confirmation='' writers='':
-    php {{ quote(directory) }}/migrate.php {{ quote(action) }} {{ quote(confirmation) }} {{ quote(writers) }}
+[positional-arguments]
+migration directory action *arguments:
+    php "$1/migrate.php" "${@:2}"
 
 # Test a direct or daemon launcher on a clean isolated appliance.
 [group('lab')]

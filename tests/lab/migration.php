@@ -268,11 +268,16 @@ function migrateGuest(bool $daemon): void
         $rc = DAEMON_RC;
         $config = str_replace(['https://fleet.example.invalid', 'synthetic-collector',
             'https://metrics.example.invalid', 'https://logs.example.invalid'], [$url, $id, $url, $url], DAEMON_BOOTSTRAP);
-        $environment = "ALLOY_LOCAL_TOKEN=enrol-$id\nSSL_CERT_FILE=$dir/ca.pem\n";
+        $environment = "ALLOY_LOCAL_TOKEN=enrol-$id\nSSL_CERT_FILE=$dir/ca.pem\n"
+            . "GCLOUD_RW_API_KEY=writer-$id\nGCLOUD_FM_COLLECTOR_ID=$id\n";
     }
     $layout = LegacyLayout::parse($rc, $config, $environment);
     $legacyStorage = $daemon ? '/data-alloy' : '/var/db/alloy-test';
-    $pluginStorage = $daemon ? '/var/db/alloy' : $legacyStorage;
+    $storage = getenv('ALLOY_LAB_STORAGE');
+    verifyLab($storage === false || ($daemon && $storage === '/alloy-queue/collector'
+        && is_dir('/alloy-queue') && !file_exists($storage)), 'Expected a fresh supervised fixture storage root');
+    $destination = $storage === false ? [] : [$storage];
+    $pluginStorage = $storage ?: ($daemon ? '/var/db/alloy' : $legacyStorage);
     mkdir('/usr/local/etc/alloy', 0700);
     mkdir($legacyStorage, 0700);
     file_put_contents(LegacyLayout::RC, $rc);
@@ -308,18 +313,25 @@ function migrateGuest(bool $daemon): void
         $host->restart($layout);
         $host->ready($layout);
         awaitMetric($dir, "legacy-$id");
-        $report = $cli('preflight');
+        $report = $cli('preflight', ...$destination);
         verifyLab($report['running'] && $report['reporting'] === $daemon && $report['collector'] === $id
             && $report['endpoint'] === $url && $report['storage'] === $legacyStorage
             && !str_contains(json_encode($report), "enrol-$id"), 'Preflight mismatch');
         if ($daemon) {
             verifyLab($report['listener'] === '127.0.0.1:12345' && $report['legacy_listener'] === '0.0.0.0:12345'
-                && count($report['removed_writers']) === 2, 'Unexpected daemon migration proposal');
+                && !$report['shared_write_credential'] && count($report['removed_writers']) === 2, 'Unexpected daemon migration proposal');
             echo "Independent remote metrics and log writers verified before handover\n";
         }
-        $result = $cli('handover', $report['trust'], $report['confirm_remote_writers'] ?? '');
+        $result = $cli('handover', $report['trust'], $report['confirm_remote_writers'] ?? '', ...$destination);
         verifyLab($result['running'] && $result['owner'] === 'handover', 'Unexpected ownership after migration');
         awaitMetric($dir, "plugin-$id");
+        if ($daemon) {
+            $base = '/var/db/alloy-plugin/private';
+            $generation = Migration::read("$base/active.json")['generation'];
+            $values = Migration::read("$base/$generation/environment.json");
+            verifyLab($values['GCLOUD_RW_API_KEY'] === "writer-$id"
+                && $values['GCLOUD_FM_TOKEN'] === "enrol-$id", 'Write credential changed during import');
+        }
         if ($daemon) {
             $listeners = $host->command(['/usr/bin/sockstat', '-4l', '-P', 'tcp', '-p', '12345']);
             verifyLab(str_contains($listeners, '127.0.0.1:12345') && !preg_match('/(?:\*|0\.0\.0\.0):12345/', $listeners),
@@ -339,7 +351,7 @@ function migrateGuest(bool $daemon): void
         verifyLab($cli('rollback', $result['operation'])['owner'] === 'legacy', 'Legacy rollback failed');
         verifyLab(!file_exists("$private/journal.json"), 'Rollback retained the interrupted Apply journal');
         awaitMetric($dir, "restored-$id");
-        $intervening = glob("/var/db/.alloy-{$result['operation']}/intervening/*/plugin-marker");
+        $intervening = glob(dirname($pluginStorage) . "/.alloy-{$result['operation']}/intervening/*/plugin-marker");
         verifyLab(count($intervening) === 1 && file_get_contents($intervening[0]) === $id
             && file_get_contents("$legacyStorage/legacy-marker") === $id
             && !file_exists("$legacyStorage/plugin-marker") && file_get_contents(LegacyLayout::ENV) === $environment
