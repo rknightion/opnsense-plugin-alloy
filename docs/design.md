@@ -212,6 +212,8 @@ The stock settings controller's hook runs under the global lock and cannot imple
 
 ## Migration, rollback and automation
 
+Implemented CLI guidance separates usage errors, offline staging, read-only preflight and refused transfers from recovery of a journalled handover. Help and argument checks run before platform, privilege and release checks. Only the staged journal and ownership records determine how to resume.
+
 Each mutating migration command holds an exclusive lock on its staged release receipt. The descriptor closes on exec so the supervisor and collector can keep running while the next command verifies delivery and commits ownership.
 
 A read-only preflight reports ownership, versions, metadata, runtime settings and effective state path without raw configs/secrets. It refuses unknown package owners, unexpected service layouts, insufficient space or concurrent management. Never infer `/var/db/alloy` for an imported installation; resolve relative storage from the actual working directory.

@@ -833,7 +833,56 @@ final class Migration
     }
 }
 
+function migrationFailure(string $action, Throwable $error, bool $journal): string
+{
+    $reason = $error instanceof DomainException && preg_match('/^[a-z_]+$/D', $error->getMessage())
+        ? $error->getMessage() : 'operation_failed';
+    $hint = match (true) {
+        $action === 'preflight' => 'This check is read-only. Correct the refusal and repeat preflight.',
+        $action === 'stage' => 'Check the source packages and use a fresh directory. Staging does not transfer ownership.',
+        $reason === 'concurrent_handover' => 'Check the release.json lock holder. Wait for it to finish.',
+        !$journal && $action === 'handover' => 'No handover journal found. Check the staged release and repeat preflight.',
+        !$journal => 'Check the operation and use the original staged directory with its journal.',
+        $reason === 'explicit_rollback_required' => 'A committed transfer requires rollback with its original operation ID.',
+        $action === 'commit' => 'Check delivery and ownership before repeating commit with the original operation ID.',
+        default => 'Preserve the journal and check ownership in the original staged directory. '
+            . 'Use recover only to undo an interrupted or uncommitted handover.',
+    };
+    return "Alloy migration stopped ($reason). $hint\n";
+}
+
 if (realpath($argv[0]) === __FILE__) {
+    $usage = <<<'USAGE'
+Usage
+  php tools/migrate.php stage ABSOLUTE_NEW_DIRECTORY PACKAGE_DIRECTORY
+
+Run the following from the staged directory as root on OPNsense.
+  php migrate.php preflight [STORAGE]
+  php migrate.php handover TRUST_DIGEST [WRITERS_DIGEST [STORAGE]]
+  php migrate.php commit OPERATION_ID
+  php migrate.php recover
+  php migrate.php rollback OPERATION_ID
+
+Preflight is read-only. Check delivery before commit. Use recover to undo
+an interrupted or uncommitted handover and rollback for a committed transfer.
+USAGE;
+    $action = $argv[1] ?? '';
+    if (in_array($action, ['-h', '--help'], true) && $argc === 2) {
+        fwrite(STDOUT, "$usage\n");
+        exit(0);
+    }
+    $valid = match ($action) {
+        'stage' => $argc === 4,
+        'preflight' => $argc <= 3,
+        'handover' => $argc >= 3 && $argc <= 5,
+        'commit', 'rollback' => $argc === 3,
+        'recover' => $argc === 2,
+        default => false,
+    };
+    if (!$valid) {
+        fwrite(STDERR, "$usage\n");
+        exit(64);
+    }
     umask(0077);
     ini_set('display_errors', '0');
     set_error_handler(static function (int $severity): bool {
@@ -843,7 +892,6 @@ if (realpath($argv[0]) === __FILE__) {
         return true;
     });
     try {
-        $action = $argv[1] ?? '';
         insist(PHP_OS === 'FreeBSD' && (new MigrationHost())->command(['/usr/bin/id', '-u']) === '0', 'requires_freebsd_root');
         if ($action === 'stage') {
             Migration::stage($argv[2], $argv[3]);
@@ -853,13 +901,6 @@ if (realpath($argv[0]) === __FILE__) {
             $migration = new Migration(__DIR__, new MigrationHost());
             $migration->verifyRelease();
             require_once __DIR__ . '/Renderer.php';
-            $maxArgs = match ($action) {
-                'preflight', 'commit', 'rollback' => 3,
-                'handover' => 5,
-                'recover' => 2,
-                default => throw new DomainException('unknown_action'),
-            };
-            insist(count($argv) <= $maxArgs, 'unexpected_arguments');
             if ($action !== 'preflight') {
                 $guard = $migration->acquireGuard();
             }
@@ -872,9 +913,7 @@ if (realpath($argv[0]) === __FILE__) {
         }
         echo json_encode($result, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT), "\n";
     } catch (Throwable $error) {
-        $reason = $error instanceof DomainException && preg_match('/^[a-z_]+$/D', $error->getMessage())
-            ? $error->getMessage() : 'operation_failed';
-        fwrite(STDERR, "Alloy migration stopped ($reason). Check ownership and recover from the staged directory.\n");
+        fwrite(STDERR, migrationFailure($action, $error, is_file(__DIR__ . '/journal.json')));
         exit(1);
     }
 }
