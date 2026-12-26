@@ -203,7 +203,7 @@ if (realpath($argv[0]) === __FILE__) {
                         foreach (['quota/queues/collector', '/quota/./queues/collector', '/quota/../collector',
                             '/quota/queues/collector/', '/quota//queues/collector', '/quota/missing/collector',
                             '/quota/file/collector', '/quota/alias/collector', '/quota/queues/dangling',
-                            '/unsafe/writable/collector', '/quota/queues', '/data-alloy', '/data-alloy/collector',
+                            '/collector', '/unsafe/writable/collector', '/quota/queues', '/data-alloy', '/data-alloy/collector',
                             '/work/collector', '/var/db/alloy-plugin/private/collector', '/usr/local/etc/alloy/collector'] as $invalid) {
                             rejected(fn() => $tool->preflight($invalid));
                         }

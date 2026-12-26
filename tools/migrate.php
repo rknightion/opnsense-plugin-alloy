@@ -509,6 +509,7 @@ final class Migration
     private function checkDestination(string $storage, string $state): array
     {
         insist(preg_match('~\A(?:/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,254})+\z~', $storage) === 1, 'invalid_destination');
+        insist(dirname($storage) !== '/', 'dedicated_parent_required');
         $destination = $this->root . $storage;
         foreach ([$state, $this->work, dirname($this->private), $this->root . '/usr/local',
             $this->root . '/var/run', $this->root . '/var/log/alloy.log'] as $protected) {
