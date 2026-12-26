@@ -430,6 +430,52 @@ final class Runtime
         Candidates::check(realpath($root) === $root && fileowner($root) === 0 && !(fileperms($root) & 0022));
     }
 
+    /** A pending marker survives service rollback. Only Apply can complete it. */
+    private static function allocate(string $marker, array $expected, array $record): void
+    {
+        $path = $expected['storage'];
+        $root = dirname($path);
+        self::storageRoot($root);
+        if (!$record) {
+            Candidates::check(!file_exists($path) && !is_link($path));
+            // Never occupy the saved UUID before its allocation is durable. A crash
+            // here can leave only an empty random sibling, never a launchable tree.
+            $stage = $root . '/.alloy-new-' . Candidates::nonce();
+            Candidates::check(mkdir($stage, 0700));
+            Candidates::sync($root);
+            $stat = lstat($stage);
+            Candidates::check($stat !== false);
+            $record = $expected + ['allocation' => [
+                'stage' => $stage, 'device' => $stat['dev'], 'inode' => $stat['ino'],
+            ]];
+            self::put($marker, $record);
+        }
+        $allocation = $record['allocation'];
+        Candidates::check($record === $expected + ['allocation' => $allocation]);
+        $stage = $allocation['stage'];
+        Candidates::check(dirname($stage) === $root && preg_match('/^\.alloy-new-[0-9a-f]{32}$/D', basename($stage)));
+        clearstatcache(true);
+        if (file_exists($stage) || is_link($stage)) {
+            self::checkAllocation($stage, $allocation);
+            Candidates::check(!file_exists($path) && !is_link($path) && rename($stage, $path));
+        }
+        self::checkAllocation($path, $allocation);
+        Candidates::check(chown($path, $expected['user']));
+        Candidates::sync($path);
+        Candidates::sync($root);
+        self::checkAllocation($path, $allocation);
+        self::put($marker, $expected);
+    }
+
+    private static function checkAllocation(string $path, array $allocation): void
+    {
+        clearstatcache(true, $path);
+        Candidates::check(is_dir($path) && realpath($path) === $path);
+        $stat = lstat($path);
+        Candidates::check($stat && $stat['dev'] === $allocation['device'] && $stat['ino'] === $allocation['inode']
+            && scandir($path) === ['.', '..']);
+    }
+
     private static function state(array $snapshot, bool $create): void
     {
         $path = self::statePath($snapshot);
@@ -438,11 +484,8 @@ final class Runtime
         $marker = 'state-' . $snapshot['state'];
         $expected = ['storage' => $path, 'identity' => self::identity($model), 'user' => $user];
         $record = self::get($marker);
-        if (!$record && $create) {
-            self::storageRoot(dirname($path));
-            Candidates::check(!file_exists($path) && mkdir($path, 0700) && chown($path, $user));
-            Candidates::sync(dirname($path));
-            self::put($marker, $expected);
+        if ($create && (!$record || isset($record['allocation']))) {
+            self::allocate($marker, $expected, $record);
             $record = $expected;
         }
         Candidates::check($record === $expected && is_dir($path) && realpath($path) === $path);

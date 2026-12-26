@@ -54,6 +54,8 @@ When a service transaction was interrupted, inspect the journal and resolve the 
 
 Reboot the disconnected acceptance guest after saving the fixture. Confirm the Alloy account and group still resolve, the service is ready and the active revision matches the saved revision. OPNsense synchronises local accounts at boot. A service ID in its managed range can disappear. Run `just lab-restore` on that guest alone. The test changes the synthetic log level and token, restores only the old Alloy model, checks for a stale generation, then exercises boot reconciliation and verifies state continuity. It does not import a whole appliance backup.
 
+After recovery from an interrupted first allocation, explicitly Apply the saved revision again. The pending state marker lets Apply finish publishing the same empty directory. If the directory has changed, contains files or conflicts with another path, Apply refuses it. Preserve both paths for inspection. A crash before the marker was written can leave an empty hidden `.alloy-new-*` directory. The next Apply ignores it.
+
 ## Package replacement rehearsal
 
 Keep trusted archives of both **currently installed** versions, named `<package>-<version>.pkg`, including the package revision. Verify their provenance independently. With no package transaction active, run the installed recovery helper against their directory.
