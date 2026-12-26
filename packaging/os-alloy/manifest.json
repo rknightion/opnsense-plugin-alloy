@@ -8,6 +8,5 @@
     "prefix": "/usr/local",
     "categories": ["sysutils"],
     "licenselogic": "single",
-    "licenses": ["BSD2CLAUSE"],
-    "conflicts": ["alloy", "grafana-alloy", "os-alloy-devel"]
+    "licenses": ["BSD2CLAUSE"]
 }

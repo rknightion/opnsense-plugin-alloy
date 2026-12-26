@@ -1,4 +1,10 @@
 set -eu
+for owner in alloy grafana-alloy os-alloy-devel; do
+    if /usr/local/sbin/pkg info -e "$owner"; then
+        echo "Remove the conflicting Alloy package first" >&2
+        exit 1
+    fi
+done
 if [ "$(/usr/local/sbin/opnsense-version -a)" != 26.7 ] ||
     ! /usr/local/bin/php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 && extension_loaded("pcntl") ? 0 : 1);'; then
     echo "Requires OPNsense 26.7 with PHP 8.5 and pcntl" >&2
