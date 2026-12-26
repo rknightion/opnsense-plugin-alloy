@@ -25,6 +25,26 @@ function run(array $args, int $expected = 0): string
     return trim($output);
 }
 
+// OPNsense disables PHP URL file wrappers. Probe only our loopback listener.
+function probe(string $address, string $path): string
+{
+    $stream = @stream_socket_client("tcp://$address", $errno, $error, 2);
+    if (!$stream) {
+        return '';
+    }
+    try {
+        stream_set_timeout($stream, 2);
+        fwrite($stream, "GET $path HTTP/1.0\r\nHost: $address\r\nConnection: close\r\n\r\n");
+        $response = stream_get_contents($stream, 65536);
+        if (!$response || !preg_match('/^HTTP\/1\.[01] 200 /', $response)) {
+            return '';
+        }
+        return explode("\r\n\r\n", $response, 2)[1] ?? '';
+    } finally {
+        fclose($stream);
+    }
+}
+
 function exercise(string $binary): void
 {
     $dir = sys_get_temp_dir() . '/alloy-smoke-' . bin2hex(random_bytes(10));
@@ -40,12 +60,11 @@ function exercise(string $binary): void
         $process = proc_open($command, [STDIN, STDOUT, STDERR], $pipes);
         try {
             $deadline = time() + 30;
-            $context = stream_context_create(['http' => ['timeout' => 2, 'follow_location' => 0]]);
             do {
                 expect(proc_get_status($process)['running'], 'Alloy exited before readiness');
-                $ready = @file_get_contents("http://$address/-/ready", false, $context);
+                $ready = probe($address, '/-/ready');
                 if (trim((string)$ready) === 'Alloy is ready.') {
-                    $html = file_get_contents("http://$address/", false, $context);
+                    $html = probe($address, '/');
                     expect(str_contains($html, '<script') && stripos($html, '<html') !== false, 'Missing embedded UI');
                     expect(proc_get_status($process)['running'], 'Alloy exited during UI probe');
                     echo "Validated configuration and served embedded Alloy UI\n";
@@ -84,10 +103,13 @@ if ($argc === 1) {
 expect($argv[1] === '--native' && PHP_OS === 'FreeBSD', 'Use --native on a clean disposable FreeBSD host');
 $pkg = '/usr/local/sbin/pkg';
 $binary = '/usr/local/bin/alloy';
-$revision = getenv('PKG_REVISION') ?: '0';
-expect(preg_match('/^(0|[1-9][0-9]*)$/D', $revision) === 1, 'Invalid package revision');
-$version = $release['version'] . ($revision === '0' ? '' : "_$revision");
+$revision = getenv('PKG_REVISION') ?: '1';
+expect(preg_match('/^[1-9][0-9]*$/D', $revision) === 1, 'Expected a positive second package revision');
+$version = $release['version'];
+$upgrade = $version . "_$revision";
 $archive = "dist/alloy-runtime-$version.pkg";
+$next = "dist/alloy-runtime-$upgrade.pkg";
+expect(is_file($archive) && is_file($next), 'Build both the original and revisioned packages first');
 run([$pkg, 'info', '-e', 'alloy-runtime'], 1);
 expect(!file_exists($binary) && !file_exists('/usr/local/etc/rc.d/alloy'), 'Existing Alloy installation');
 run([$pkg, 'add', $archive]);
@@ -106,6 +128,16 @@ try {
     expect(str_contains(run([$binary, '--version']), $release['version']), 'Wrong executable version');
     run(['pgrep', '-x', 'alloy'], 1);
     exercise($binary);
+    foreach ([$upgrade => $next, $version => $archive] as $target => $file) {
+        // A local file plus -U keeps recovery independent of the configured repositories.
+        run([$pkg, 'install', '-U', '-y', realpath($file)]);
+        expect(run([$pkg, 'query', '%v', 'alloy-runtime']) === $target, 'Wrong version after transaction');
+        expect(run([$pkg, 'which', '-q', $binary]) === "alloy-runtime-$target", 'Wrong runtime owner');
+        expect(hash_file('sha256', $binary) === $release['binary_sha256'], 'Executable changed');
+        run(['pgrep', '-x', 'alloy'], 1);
+        exercise($binary);
+        echo "Verified runtime transaction to $target\n";
+    }
 } finally {
     run([$pkg, 'delete', '-y', 'alloy-runtime']);
 }

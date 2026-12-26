@@ -253,7 +253,7 @@ Proof: `just --list`, formatting/lint checks and hosted CI on the exact PR head.
 
 ### 2. Runtime package and native smoke test
 
-The standalone build and smoke test are implemented. Pair recovery and service coordination follow with the plugin. Check conflicting owners in the pre-install hook. On the target, a raw manifest conflicts array causes pkg to look up absent package IDs during a clean installation and fail its database transaction.
+The standalone build, revision upgrade and retained-package recovery checks are implemented. Pair recovery and service coordination follow with the plugin. Check conflicting owners in the pre-install hook. On the target, a raw manifest conflicts array causes pkg to look up absent package IDs during a clean installation and fail its database transaction.
 
 Before freezing the settings/service seams, add a small target-environment feasibility spike covering the two-phase Config lock/save API, service-user traversal and validation, PHP exec/environment handling, generation durability and daemon shutdown. Keep the spike's temporary harness outside production paths. A failed premise changes this design and gets reviewed before dependent implementation.
 
