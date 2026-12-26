@@ -30,15 +30,42 @@ final class Candidates
         self::directory(self::PRIVATE_DIR);
     }
 
-    public static function directory(string $dir, bool $shared = false): void
+    private static function localGroup(string $name): ?int
     {
+        // Both groups are local on OPNsense, which ships PHP without ext-posix.
+        // If the lookup is unavailable, retain chgrp's normal name resolution.
+        static $ids = null;
+        if ($ids === null) {
+            $ids = [];
+            foreach (@file('/etc/group', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+                $fields = explode(':', $line, 4);
+                if (in_array($fields[0], ['alloy', 'wheel'], true) && ctype_digit($fields[2] ?? '')) {
+                    $ids[$fields[0]] = (int)$fields[2];
+                }
+            }
+        }
+        return $ids[$name] ?? null;
+    }
+
+    public static function directory(string $dir, bool $shared = false, bool $durable = true): void
+    {
+        clearstatcache(true, $dir);
         $mode = $shared ? 0750 : 0700;
+        $group = $shared ? 'alloy' : 'wheel';
         if (!is_dir($dir)) {
             self::check(@mkdir($dir, 0700) || is_dir($dir));
-            self::sync(dirname($dir));
+            if ($durable) {
+                self::sync(dirname($dir));
+            }
         }
-        self::check(realpath($dir) === $dir && fileowner($dir) === 0 && !(fileperms($dir) & 0022));
-        self::check(chgrp($dir, $shared ? 'alloy' : 'wheel') && chmod($dir, $mode));
+        $permissions = fileperms($dir);
+        self::check(realpath($dir) === $dir && fileowner($dir) === 0 && $permissions !== false && !($permissions & 0022));
+        if (filegroup($dir) !== self::localGroup($group)) {
+            self::check(chgrp($dir, $group));
+        }
+        if (($permissions & 07777) !== $mode) {
+            self::check(chmod($dir, $mode));
+        }
     }
 
     public static function sync(string $dir): void
@@ -48,7 +75,8 @@ final class Candidates
         fclose($stream);
     }
 
-    public static function write(string $file, string|array $data, bool $shared = false): void
+    /** Only disposable validation inputs may opt out of file and directory sync. */
+    public static function write(string $file, string|array $data, bool $shared = false, bool $durable = true): void
     {
         if (is_array($data)) {
             $data = json_encode($data, JSON_THROW_ON_ERROR);
@@ -60,12 +88,23 @@ final class Candidates
         } finally {
             umask($mask);
         }
-        self::check($stream && fwrite($stream, $data) === strlen($data));
-        if ($shared) {
-            self::check(chgrp($tmp, 'alloy') && chmod($tmp, 0640));
+        self::check($stream !== false);
+        try {
+            self::check(fwrite($stream, $data) === strlen($data));
+            if ($shared) {
+                self::check(chgrp($tmp, 'alloy') && chmod($tmp, 0640));
+            }
+            self::check((!$durable || fsync($stream)) && fclose($stream) && rename($tmp, $file));
+        } catch (\Throwable $error) {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+            unlink($tmp);
+            throw $error;
         }
-        self::check(fsync($stream) && fclose($stream) && rename($tmp, $file));
-        self::sync(dirname($file));
+        if ($durable) {
+            self::sync(dirname($file));
+        }
     }
 
     public static function read(string $file): array
@@ -106,7 +145,7 @@ final class Candidates
         return $files;
     }
 
-    public static function stageProbe(string $public, string $private, array $client): void
+    public static function stageProbe(string $public, string $private, array $client, bool $durable = true): void
     {
         $ca = "$public/client-ca.crt";
         $key = @openssl_pkey_get_private($client['key'] ?? '');
@@ -116,8 +155,8 @@ final class Candidates
             && @openssl_x509_verify($client['cert'], file_get_contents($ca)) === 1
             && @openssl_x509_checkpurpose($client['cert'], X509_PURPOSE_SSL_CLIENT, [$ca]) === true,
             'general.probe_cert_ref');
-        self::write("$private/probe.crt", $client['cert']);
-        self::write("$private/probe.key", $client['key']);
+        self::write("$private/probe.crt", $client['cert'], durable: $durable);
+        self::write("$private/probe.key", $client['key'], durable: $durable);
     }
 
     public static function probeOptions(string $public, string $private): array
@@ -152,7 +191,7 @@ final class Candidates
         self::init();
         $id = self::nonce();
         $file = self::PRIVATE_DIR . "/candidate-$id.json";
-        self::write($file, $snapshot);
+        self::write($file, $snapshot, durable: false);
         try {
             $result = trim((new Backend())->configdpRun('alloy validate', [$id], false, 35));
             self::checkValidation($result, $snapshot['alloy']);
@@ -190,7 +229,7 @@ final class Candidates
             $snapshot = self::read("$file.claim");
             // Validation discards its generation. Only Apply needs a digest
             // for pinning and starting a generation after the validator exits.
-            self::stage($snapshot, $id, '');
+            self::stage($snapshot, $id, '', durable: false);
             self::validateGeneration($id, $position);
             return 'valid';
         } catch (InvalidArgumentException $e) {
@@ -219,7 +258,7 @@ final class Candidates
     }
 
     /** Stage immutable inputs. Only an Apply transaction may promote them. */
-    private static function stage(array $snapshot, string $id, string $storage): array
+    private static function stage(array $snapshot, string $id, string $storage, bool $durable = true): array
     {
         self::verify($id);
         $model = $snapshot['alloy'];
@@ -230,15 +269,15 @@ final class Candidates
         $private = self::PRIVATE_DIR . "/$id";
         $public = self::PUBLIC_DIR . "/$id";
         self::check(!file_exists($private) && !file_exists($public));
-        self::directory($private);
-        self::directory($public, true);
+        self::directory($private, durable: $durable);
+        self::directory($public, true, $durable);
         $certs = self::certificates($model);
         $files = ['config.alloy' => $rendered['config']] + $certs;
         foreach (array_diff_key($files, ['probe' => true]) as $name => $data) {
-            self::write("$public/$name", $data, true);
+            self::write("$public/$name", $data, true, $durable);
         }
         if (isset($certs['probe'])) {
-            self::stageProbe($public, $private, $certs['probe']);
+            self::stageProbe($public, $private, $certs['probe'], $durable);
         }
         $args = $rendered['arguments'];
         if ($storage !== '') {
@@ -257,9 +296,9 @@ final class Candidates
             'sources' => array_values(Renderer::logSources($model)),
         ];
         $environment = $rendered['environment'];
-        self::write("$private/runtime.json", $runtime);
-        self::write("$private/environment.json", $environment);
-        self::write("$private/snapshot.json", $snapshot);
+        self::write("$private/runtime.json", $runtime, durable: $durable);
+        self::write("$private/environment.json", $environment, durable: $durable);
+        self::write("$private/snapshot.json", $snapshot, durable: $durable);
         return [$runtime, $files, $environment, $certs];
     }
 

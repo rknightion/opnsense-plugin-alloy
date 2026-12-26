@@ -45,6 +45,8 @@ If you lose the response to an operation, refresh its status before starting ano
 
 ## Monitor Alloy
 
+Refreshing status checks the plugin directories. The plugin leaves correct permissions alone and can repair a changed group or mode. If a directory is writable by its group or by other users, fix the ownership and permissions before retrying.
+
 Add **Grafana Alloy** to the OPNsense dashboard for a summary of the process, readiness, health, mode, Fleet, delivery and revision state. Open **Services → Grafana Alloy → Status** for the counters and recovery details. The page refreshes every 30 seconds while visible. Use **Refresh status** to check sooner.
 
 1. Compare **Saved revision** with **Active revision**. If they differ, check for a pending edit, rejection or recovery message before applying.
