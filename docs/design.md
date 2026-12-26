@@ -26,6 +26,8 @@ The [status API](api.md#service) exposes a fixed set of counters from the active
 
 ## Reliability changes
 
+The settings page keeps pending and incomplete notices in persistent, polite status regions. It writes each notice only when its content changes. If a service action leaves its button disabled, focus can move to the operation result. A background poll leaves the operator's current focus alone.
+
 The status API and service command distinguish a managed child, a restarting supervisor and a surviving child. Only an idle service journal outside package maintenance can be recovered through the administrator API. Recovery uses the normal queue, checks the saved revision and binds the worker to the journal digest. Rollback failure retains the journal. Interrupted clients query their original operation.
 
 Enabled validation can return field identifiers and fragment coordinates without excerpts. The [customisation editor](customisations.md) accepts LF and CRLF input and preserves multiline raw strings. Disabled drafts report the skipped validation. After pkg exits, retain both checked archives. Preflight the installed schema against planned targets and check each incoming package hook. Clear completed staging files independently of rollback snapshots. See the [operating instructions](operations.md) and [API](api.md).
