@@ -4,7 +4,9 @@ The initial track is a **lab candidate** for OPNsense 26.7, FreeBSD 15 amd64 and
 
 ## Build once
 
-Use a clean FreeBSD 15.1 amd64 builder with PHP 8.5, its filter and ctype extensions, pkg, OpenSSL, git, bash and just. Check out the reviewed commit. The CI VM receives the commit in `GITHUB_SHA`. A local checkout uses `git rev-parse HEAD` with that variable unset. Run these recipes in order.
+Use a clean FreeBSD 15.1 amd64 builder with PHP 8.5, its filter and ctype extensions, pkg, OpenSSL, git, bash and just. Check out the reviewed commit. Local builds, bundling and signing require a clean checkout. Both packages record the checkout commit in `alloy_source_commit`. Bundling and signing reject a missing or different commit even when versions match.
+
+The Actions VM trusts the commit supplied by the workflow in `GITHUB_SHA`. For an offline source archive without Git metadata, verify the archive independently and export its full 40-character commit as `GITHUB_SHA` before building either package. Keep it set for every step that uses the archive. Run these recipes in order.
 
 ```sh
 just package-runtime

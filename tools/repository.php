@@ -78,6 +78,8 @@ function copyPair(string $source, string $target, array $inputs): array
         $manifest = json_decode(repositoryRun(['/usr/bin/tar', '-xOf', $file, '+MANIFEST']), true, flags: JSON_THROW_ON_ERROR);
         $manifests[$name] = $manifest;
         $annotations = $manifest['annotations'];
+        checkRepository(($annotations['alloy_source_commit'] ?? null) === $inputs['source_commit'],
+            "Source commit mismatch for $base");
         checkRepository($manifest['abi'] === $inputs['track']['abi']
             && $annotations['alloy_binary_sha256'] === $inputs['upstream']['binary_sha256']
             && $annotations['alloy_schema_min'] === $inputs['upstream']['schema_min']
@@ -94,16 +96,26 @@ function copyPair(string $source, string $target, array $inputs): array
 
 function sourceRevision(): string
 {
-    $revision = getenv('GITHUB_SHA') ?: trim(repositoryRun(['git', '-C', REPO, 'rev-parse', 'HEAD']));
+    // Actions stages a checkout in a FreeBSD VM without Git. A source archive
+    // likewise needs its reviewed commit supplied by the staging host.
+    $revision = getenv('GITHUB_SHA') ?: '';
+    if (file_exists(REPO . '/.git') && getenv('GITHUB_ACTIONS') !== 'true') {
+        $git = ['git', '-C', REPO];
+        $head = trim(repositoryRun([...$git, 'rev-parse', 'HEAD']));
+        checkRepository($revision === '' || $revision === $head, 'GITHUB_SHA does not match HEAD');
+        checkRepository(repositoryRun([...$git, 'status', '--porcelain', '--untracked-files=no']) === ''
+            && repositoryRun([...$git, 'ls-files', '--others', '--', 'src']) === '', 'Use a clean source checkout');
+        $revision = $head;
+    }
     checkRepository(preg_match('/^[a-f0-9]{40}$/D', $revision) === 1, 'Missing source commit');
     return $revision;
 }
 
 function bundle(string $dist, string $destination): void
 {
-    $dir = newDirectory($destination);
     $report = releaseInputs();
     $report['source_commit'] = sourceRevision();
+    $dir = newDirectory($destination);
     $report['sha256'] = copyPair($dist, $dir, $report);
     $library = REPO . '/src/opnsense/mvc/app/library/OPNsense/Alloy';
     foreach ([__DIR__ . '/migrate.php', __DIR__ . '/recover.php', "$library/Renderer.php",
@@ -143,8 +155,8 @@ function signCatalogue(string $source, string $destination, string $pem, string 
         && !str_starts_with($key, realpath(REPO) . '/')
         && !str_starts_with($key, realpath($source) . '/'), 'Use a private key outside the workspace and release bundle');
     $report = repositoryJson("$source/manifest.json");
-    checkRepository($report['source_commit'] === sourceRevision(), 'Bundle source does not match this checkout');
     $inputs = releaseInputs();
+    $inputs['source_commit'] = sourceRevision();
     foreach ($inputs as $field => $value) {
         checkRepository($report[$field] === $value, 'Bundle does not match the reviewed release');
     }

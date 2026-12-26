@@ -25,7 +25,7 @@ jobs:
         with:
           release: '15.1'
           copyback: true
-          envs: GITHUB_SHA
+          envs: GITHUB_SHA GITHUB_ACTIONS
           prepare: |
             env ASSUME_ALWAYS_YES=yes pkg install -y bash just php85 php85-filter php85-ctype ca_root_nss
           run: |

@@ -4,6 +4,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/repository.php';
+
 // Run on a disposable FreeBSD builder. The archive can also be checked offline.
 const ROOT = __DIR__ . '/..';
 
@@ -123,6 +125,7 @@ function buildPackage(string $stage, array $manifest, array $release, array $hoo
     $manifest['version'] = $version;
     $manifest['desc'] = trim(file_get_contents("$meta/pkg-descr"));
     $manifest['abi'] = $release['abi'];
+    $manifest['annotations']['alloy_source_commit'] = sourceRevision();
     foreach (['schema_min', 'schema_max', 'abi', 'binary_sha256'] as $key) {
         $manifest['annotations']["alloy_$key"] = $release[$key];
     }
