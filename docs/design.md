@@ -7,7 +7,7 @@ design_status: approved
 # Grafana Alloy for OPNsense
 
 Author: Rob Knight, with Codex. Date: 26 December 2026.
-Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated to specify handover lock lifetime. Native acceptance and live cutover remain separate.
+Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for handover lock lifetime and public package distribution. Live package qualification is recorded separately.
 
 This design records how the [plugin](../README.md) separates package management, local process configuration and Fleet-owned telemetry pipelines.
 
@@ -27,7 +27,7 @@ Supported inputs include hand-installed collectors with an unmanaged startup scr
 
 The upstream port is 1.16.1_9 on master and 1.16.1_5 on the inspected 26.7 branch. No Alloy package appears in either checked official 26.7 FreeBSD 15 amd64 repository or the target's cached query. The upstream rc filename also equals `alloy`, defaults to user `nobody`, wildcard `:9200` and `/var/alloy`. These defaults will not be inherited. Sources B1–B8.
 
-Grafana's v1.23.0 FreeBSD ZIP is 104,313,627 bytes. Its downloaded SHA-256 matches the published digest. Its one executable is 404,917,440 bytes with SHA-256 `6c86cb833fd4976150b7d7a1b03e4566e61b1204c7e70647c673c34c8a341ebc`. Native installation and execution still need qualification. Upstream uses Apache-2.0 despite the port declaring MIT. Sources B3, B9.
+Grafana's v1.23.0 FreeBSD ZIP is 104,313,627 bytes. Its downloaded SHA-256 matches the published digest. Its one executable is 404,917,440 bytes with SHA-256 `6c86cb833fd4976150b7d7a1b03e4566e61b1204c7e70647c673c34c8a341ebc`. The [qualification log](qualification.md) records native installation and execution by build. Upstream uses Apache-2.0 despite the port declaring MIT. Sources B3, B9.
 
 OPNsense framework evidence is pinned to plugins 26.7.11 (`79dbe8caaa0445850861a360923566638a10ec7f`) and core 26.7.11 (`92892df20aa292957c5609b75c0d7c2bfd29ada6`). The p3 installation must verify those APIs in practice. The named community Alloy repository is empty and has no licence; no code was reused. Sources O1–O10.
 
@@ -91,9 +91,9 @@ Before replacement, the adapter or package pre-hook must have verified, retained
 
 After pkg exits, the recovery tool archives intervening edits privately, restores the previous package pair, and replaces only the Alloy subtree with the schema-compatible snapshot under an OPNsense lock. Refuse concurrent changes. Restore the matching stopped-state copy and revalidate. Resume only if previously running. Keep newer settings available for manual reconciliation. Test a schema change, concurrent save, pending disable and failed update in both Firmware and the adapter.
 
-Start with the same `.pkg` artifacts for lab installation and GitHub Releases. The eventual production channel is a signed HTTPS pkg catalogue containing only this project's packages, with immutable artifacts and OPNsense-release-family/ABI tracks. `os-alloy` contains no precompiled binary. Standard pkg signatures and separately provisioned trust fingerprints protect catalogue consumption; signing keys never enter a build artifact or PR job. Choose the actual hostname and signing-secret reference at publication, with no unsigned live installation as a fallback.
+GitHub Pages serves the signed HTTPS pkg catalogue for the OPNsense release family and ABI. Use the same `.pkg` files for lab acceptance, the Pages site and the versioned GitHub Release. The release tag follows the complete `os-alloy` package version. Keep at least the current and previous qualified pairs with their manifests and trust material. `os-alloy` contains no precompiled binary. Clients use native pkg signature checks and an independently pinned signing fingerprint. The installer guide uses a repository directory selected explicitly for planned package transactions.
 
-An isolated FreeBSD 15.1 amd64 builder produces native packages. Public pull-request CI uses GitHub-hosted workers, including an isolated FreeBSD VM job; it never executes arbitrary PR code on the private lab host or receives lab credentials. Root drives lab qualification from exact reviewed commits. Release jobs serialize publishing; CI cancels superseded runs. All project tasks are exposed through `just`.
+An isolated FreeBSD 15.1 amd64 builder produces native packages. Public pull-request CI uses GitHub-hosted workers and disposable trust material. The release workflow stages a candidate from the reviewed main commit. A separate publish dispatch binds that run to the SHA-256 of its approved manifest. The protected signing job authenticates to OpenBao with GitHub OIDC. It publishes only after native pkg checks the signed catalogue. The Pages deployment contains the public package tree, and the matching Release retains the bootstrap and recovery files. All local project tasks are exposed through `just`.
 
 For a new OPNsense major release, qualify a separate track before upgrade. ABI alone omits PHP/MVC compatibility. The repository bootstrap must never select an unsupported track automatically or force an ABI override. Preserve settings/state when unsupported, report the unsupported combination, and document the operator's upgrade sequence. A rollback package is not proof of state-format downgrade compatibility.
 
@@ -311,11 +311,15 @@ Proof: copy the recognised legacy layout with synthetic secrets and distinct lab
 
 ### 7. Distribution and handover
 
-The lab bundle, track selector and offline catalogue signer are implemented. The native CI job checks a disposable signing key and rejects an incorrect trust fingerprint. HTTPS distribution, production trust and publication remain separate qualification steps. See the [distribution guide](distribution.md).
+Use the [distribution guide](distribution.md) to build a candidate, qualify it
+on the target OPNsense track, then authorise the exact archive for publication.
+FreeBSD CI checks the catalogue with a disposable key and rejects an unrelated
+fingerprint in a clean package database. Repeat checks against the hosted
+catalogue before switching an existing installation to it.
 
-Create `packaging/repository/{Alloy.conf.in,fingerprint.in,tracks.json}`, `tools/repository.php`, `.github/workflows/release.yml` and `docs/distribution.md`. Record the supported tracks and retention of at least the previous qualified pair. Publish only after choosing the host and signing setup and passing native qualification. Clearly label lab artifacts.
-
-Proof: signed repository bootstrap/install/upgrade on a clean lab guest, wrong-signature failure, package rollback and compatible-track selection. Publish reproducible evidence and remaining limitations. Prepare the concrete live cutover/rollback for separate owner approval; do not execute it under the delegated design approval.
+Record bootstrap, fresh install, pair upgrade, trust rejection, model and
+queue restore, and package rollback on a disposable appliance. Retain the
+working pair and matching stopped-state snapshot before a live transition.
 
 ## Public sources
 
