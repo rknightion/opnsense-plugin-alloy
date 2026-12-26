@@ -74,7 +74,7 @@ function buildPackage(string $stage, array $manifest, array $release, array $hoo
     if (!is_dir($dist)) {
         mkdir($dist);
     }
-    command(['/usr/local/sbin/pkg', 'create', '-m', $stage, '-r', $stage, '-p', "$stage/plist", '-o', $dist]);
+    command(['/usr/local/sbin/pkg', 'create', '-l', '3', '-m', $stage, '-r', $stage, '-p', "$stage/plist", '-o', $dist]);
     $artifact = "$dist/$name-$version.pkg";
     printf("%s %d bytes SHA256 %s\n", basename($artifact), filesize($artifact), hash_file('sha256', $artifact));
 }

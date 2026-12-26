@@ -1,6 +1,12 @@
 set -eu
+for owner in alloy grafana-alloy; do
+    if /usr/local/sbin/pkg info -e "$owner"; then
+        echo "Remove the conflicting Alloy package first" >&2
+        exit 1
+    fi
+done
 if [ "${PKG_UPGRADE:-}" != true ]; then
-    for file in /usr/local/bin/alloy /usr/local/etc/rc.d/alloy; do
+    for file in /usr/local/bin/alloy /usr/local/sbin/alloy /usr/local/etc/rc.d/alloy; do
         if [ -e "$file" ] || [ -L "$file" ]; then
             echo "Reserve the existing Alloy installation before installing the runtime" >&2
             exit 1

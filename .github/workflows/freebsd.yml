@@ -30,5 +30,6 @@ jobs:
             env ASSUME_ALWAYS_YES=yes pkg install -y bash just php85 ca_root_nss
           run: |
             set -eu
+            export PKG_REVISION=1
             just package-runtime
             just native-test

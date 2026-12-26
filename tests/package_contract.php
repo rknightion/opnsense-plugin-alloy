@@ -72,7 +72,9 @@ foreach (['archive_sha256', 'binary_sha256', 'license_sha256'] as $key) {
     expect(preg_match('/^[0-9a-f]{64}$/D', $release[$key]) === 1, "Invalid $key");
 }
 expect(hash_file('sha256', 'packaging/alloy-runtime/LICENSE') === $release['license_sha256'], 'Licence drift');
-expect($runtime['name'] === 'alloy-runtime' && in_array('alloy', $runtime['conflicts'], true), 'Conflicting runtime owner');
+$preflight = file_get_contents('packaging/alloy-runtime/+PRE_UPGRADE');
+expect($runtime['name'] === 'alloy-runtime' && str_contains($preflight, 'for owner in alloy grafana-alloy')
+    && str_contains($preflight, 'pkg info -e "$owner"'), 'Missing package ownership checks');
 expect(!isset($runtime['deps']), 'Standalone runtime must not require the plugin');
 echo "Runtime manifest and licence checked\n";
 
@@ -82,7 +84,9 @@ if ($argc === 1) {
 expect($argv[1] === '--native' && PHP_OS === 'FreeBSD', 'Use --native on a clean disposable FreeBSD host');
 $pkg = '/usr/local/sbin/pkg';
 $binary = '/usr/local/bin/alloy';
-$version = $release['version'];
+$revision = getenv('PKG_REVISION') ?: '0';
+expect(preg_match('/^(0|[1-9][0-9]*)$/D', $revision) === 1, 'Invalid package revision');
+$version = $release['version'] . ($revision === '0' ? '' : "_$revision");
 $archive = "dist/alloy-runtime-$version.pkg";
 run([$pkg, 'info', '-e', 'alloy-runtime'], 1);
 expect(!file_exists($binary) && !file_exists('/usr/local/etc/rc.d/alloy'), 'Existing Alloy installation');
@@ -99,7 +103,7 @@ try {
         '/usr/local/share/licenses/alloy-runtime/LICENSE',
     ], 'Unexpected runtime payload');
     expect(hash_file('sha256', $binary) === $release['binary_sha256'], 'Installed executable digest mismatch');
-    expect(str_contains(run([$binary, '--version']), $version), 'Wrong executable version');
+    expect(str_contains(run([$binary, '--version']), $release['version']), 'Wrong executable version');
     run(['pgrep', '-x', 'alloy'], 1);
     exercise($binary);
 } finally {

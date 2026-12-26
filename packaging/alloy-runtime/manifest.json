@@ -7,6 +7,5 @@
     "prefix": "/usr/local",
     "categories": ["sysutils"],
     "licenselogic": "single",
-    "licenses": ["Apache-2.0"],
-    "conflicts": ["alloy", "grafana-alloy"]
+    "licenses": ["Apache-2.0"]
 }
