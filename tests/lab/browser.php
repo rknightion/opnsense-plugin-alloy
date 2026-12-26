@@ -15,6 +15,20 @@ use OPNsense\Alloy\Settings;
 require_once __DIR__ . '/api_secrets.php';
 require_once __DIR__ . '/acceptance.php';
 
+/** Field order varies when an upgrade appends a new default to a saved model. */
+function orderedModel(array $model): array
+{
+    foreach ($model as $key => $value) {
+        if (is_array($value)) {
+            $model[$key] = orderedModel($value);
+        }
+    }
+    if (!array_is_list($model)) {
+        ksort($model);
+    }
+    return $model;
+}
+
 function browserFixture(): array
 {
     $base = Config::locked(fn() => Config::snapshot());
@@ -28,7 +42,7 @@ function browserFixture(): array
     if ($model['general']['log_level'] === 'debug') {
         $expected['general']['log_level'] = 'debug';
     }
-    verifyApi($model === array_replace_recursive(Renderer::defaults(), $expected), 'Requires unchanged acceptance settings');
+    verifyApi(orderedModel($model) === orderedModel(array_replace_recursive(Renderer::defaults(), $expected)), 'Requires unchanged acceptance settings');
     $status = Runtime::status();
     verifyApi($status['process'] === 'stopped' && !$status['maintenance'] && !$status['restore_required']
         && !$status['recovery'], 'Requires stopped, settled acceptance guest');
@@ -41,7 +55,7 @@ function browserPage(Closure $call, array $snapshot): array
     $get = $call('get');
     [$model] = Settings::split($snapshot['alloy']);
     unset($model['fleet']['trust']);
-    verifyApi($get['alloy'] === $model && $get['revision'] === $snapshot['revision'], 'Unexpected settings readback');
+    verifyApi(orderedModel($get['alloy']) === orderedModel($model) && $get['revision'] === $snapshot['revision'], 'Unexpected settings readback');
     // The certificate pickers might otherwise disclose the names of the donor VM's certificates.
     $get['certificates'] = $get['authorities'] = [];
     $status = $call('status');
@@ -65,7 +79,7 @@ function browserRequest(array $before, string $argument, Closure $call): array
     $expected['general']['stability'] = 'public-preview';
     $expected['general']['live_debugging'] = true;
     [$candidate] = Settings::edit($before, $body, false);
-    verifyApi($candidate['alloy'] === $expected, 'Browser sent unexpected settings');
+    verifyApi(orderedModel($candidate['alloy']) === orderedModel($expected), 'Browser sent unexpected settings');
     if ($action === 'validate') {
         $validate = $call('validate', $body);
         verifyApi($validate['result'] === 'ok' && !isset($validate['state_plan']), 'Unexpected validation result');
@@ -75,7 +89,7 @@ function browserRequest(array $before, string $argument, Closure $call): array
         $set = $call('set', $body);
         $saved = Config::locked(fn() => Config::snapshot());
         verifyApi($set['result'] === 'saved' && $set['revision'] !== $before['revision']
-            && $saved['revision'] === $set['revision'] && $saved['alloy'] === $expected
+            && $saved['revision'] === $set['revision'] && orderedModel($saved['alloy']) === orderedModel($expected)
             && $saved['state'] === $before['state'], 'Wrong saved browser edit');
         return compact('set') + browserPage($call, $saved);
     } finally {
@@ -85,7 +99,7 @@ function browserRequest(array $before, string $argument, Closure $call): array
             if ($current === $before) {
                 return;
             }
-            verifyApi($current['alloy'] === $expected && $current['state'] === $before['state'],
+            verifyApi(orderedModel($current['alloy']) === orderedModel($expected) && $current['state'] === $before['state'],
                 'Refusing to overwrite an unrelated edit');
             Config::restore($before);
             Runtime::receipt($before);
