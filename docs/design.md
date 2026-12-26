@@ -309,6 +309,8 @@ Proof: copy the recognised legacy layout with synthetic secrets and distinct lab
 
 ### 7. Distribution and handover
 
+The lab bundle, track selector and offline catalogue signer are implemented. The native CI job checks a disposable signing key and rejects an incorrect trust fingerprint. HTTPS distribution, production trust and publication remain separate qualification steps. See the [distribution guide](distribution.md).
+
 Create `packaging/repository/{Alloy.conf.in,fingerprint.in,tracks.json}`, `tools/repository.php`, `.github/workflows/release.yml` and `docs/distribution.md`. Record the supported tracks and retention of at least the previous qualified pair. Publish only after choosing the host and signing setup and passing native qualification. Clearly label lab artifacts.
 
 Proof: signed repository bootstrap/install/upgrade on a clean lab guest, wrong-signature failure, package rollback and compatible-track selection. Publish reproducible evidence and remaining limitations. Prepare the concrete live cutover/rollback for separate owner approval; do not execute it under the delegated design approval.

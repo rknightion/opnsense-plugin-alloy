@@ -1,0 +1,6 @@
+Alloy: {
+    url: "https://%%HOST%%/%%TRACK%%",
+    enabled: true,
+    signature_type: "fingerprints",
+    fingerprints: "/usr/local/etc/pkg/fingerprints/Alloy"
+}

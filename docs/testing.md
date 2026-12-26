@@ -8,6 +8,8 @@ Run `just check` with PHP 8.5, Node.js and just. The tests exercise Fleet suppre
 
 ## Native qualification
 
+The [qualification log](qualification.md) records the observed results and package digests for the development builds.
+
 Use `just verify-runtime /path/to/alloy-freebsd-amd64.zip` to check both upstream
 digests locally. In a **clean disposable FreeBSD 15.1 amd64 guest** with bash,
 just, PHP 8.5, pkg and root certificates, run `just package-runtime` as root.
@@ -18,6 +20,8 @@ failed validation, queries the embedded UI through a loopback socket and removes
 The VM job upgrades the original package to revision 1 and recovers the retained
 original. It repeats the ownership, digest and HTTP checks after each transaction.
 Set `PKG_REVISION` to the same positive number for the second build and test to exercise another revision.
+
+Run `just catalogue-test` on the same FreeBSD builder with PHP filter, ctype and OpenSSL installed. This makes a lab bundle from the base packages, signs its catalogue with a disposable key, queries the pair through pkg and rejects a different fingerprint with a fresh database. It uses local file transport. See the [distribution guide](distribution.md) for the separate HTTPS and installation checks.
 
 Use a disposable OPNsense 26.7 guest with FreeBSD 15 amd64. Record the exact firmware, runtime and package digests with each result. Keep workstation paths, guest identifiers and credentials out of reports.
 
