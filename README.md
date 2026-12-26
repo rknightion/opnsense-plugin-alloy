@@ -9,5 +9,7 @@ There is no qualified release yet. See the [design](docs/design.md) for the
 package and migration plan and [testing guide](docs/testing.md) for the proof required.
 
 Run `just` to list tasks and `just check` for portable checks.
+The [native test](docs/testing.md) packages and exercises Grafana's FreeBSD
+amd64 executable. The standalone runtime installs no service or configuration.
 The plugin uses the [BSD 2-Clause licence](LICENSE). The separately packaged
 Alloy runtime retains its upstream licence.

@@ -1,0 +1,5 @@
+set -eu
+control=/usr/local/opnsense/scripts/OPNsense/Alloy/control.php
+if [ "${PKG_UPGRADE:-}" = true ] && [ -f "$control" ]; then
+    exec /usr/local/bin/php "$control" post-upgrade
+fi

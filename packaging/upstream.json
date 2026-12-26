@@ -1,0 +1,10 @@
+{
+    "version": "1.23.0",
+    "commit": "79c9f9a8a312938a5652662fea82b92b7e69f752",
+    "archive_sha256": "30a661109d53daf8f9a9a4c12eeb9efba95598ec8dc200aa0d1edda34de87bf0",
+    "binary_sha256": "6c86cb833fd4976150b7d7a1b03e4566e61b1204c7e70647c673c34c8a341ebc",
+    "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "abi": "FreeBSD:15:amd64",
+    "schema_min": "1.0.0",
+    "schema_max": "1.0.0"
+}

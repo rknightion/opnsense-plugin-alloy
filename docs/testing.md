@@ -4,6 +4,17 @@ Run `just check` with PHP and just. The foundation checks cover task formatting,
 
 ## Native qualification
 
+Use `just verify-runtime /path/to/alloy-freebsd-amd64.zip` to check both upstream
+digests locally. In a **clean disposable FreeBSD 15.1 amd64 guest** with bash,
+just, PHP 8.5, pkg and root certificates, run `just package-runtime` as root.
+Pass the archive path to build offline. Build the second package using
+`PKG_REVISION=1 just package-runtime` with the same source. Then run `just native-test`. This
+installs the package, checks file ownership and version, tests successful and
+failed validation, queries the embedded UI through a loopback socket and removes the package.
+The VM job upgrades the original package to revision 1 and recovers the retained
+original. It repeats the ownership, digest and HTTP checks after each transaction.
+Set `PKG_REVISION` to the same positive number for the second build and test to exercise another revision.
+
 Use a disposable OPNsense 26.7 guest with FreeBSD 15 amd64. Record the exact firmware, runtime and package digests with each result. Keep workstation paths, guest identifiers and credentials out of reports.
 
 Before release, demonstrate fresh installation, UI and API parity, collector enrolment, metrics and log delivery, bad settings rejection, restart recovery, upgrade, reboot, restore and removal. Rehearse importing and rolling back an unmanaged installation with synthetic inputs. Include cold Fleet startup with a warm cache and an unavailable server. The [design](design.md) defines the failure cases and limits.
