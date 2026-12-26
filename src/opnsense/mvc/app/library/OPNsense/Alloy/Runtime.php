@@ -1324,10 +1324,27 @@ final class Runtime
         }
         if (!$marker && $action === 'pre-upgrade') {
             $marker = self::backup($plan);
+        } else {
+            // A first hook that died or failed to resume can leave a marker
+            // before authorising any package. Never treat it as a continuation.
+            Candidates::check(!empty($marker['started']));
         }
         Candidates::check(($marker['phase'] ?? '') === 'upgrading');
         if ($action === 'pre-upgrade') {
             Candidates::check(empty($marker['started'][$name]));
+            // The backup helper publishes this receipt last, after the stopped
+            // queue, model, previous pair and recovery tool are in place.
+            $receipt = $marker['backup'] . '/snapshot.json';
+            Candidates::check(is_file($receipt) && !is_link($receipt));
+            $snapshot = Candidates::read($receipt);
+            Candidates::check(isset($snapshot['hashes']['model.json'], $snapshot['hashes']['recover.php'])
+                && ($snapshot['storage'] ?? null) === ($marker['active']['storage'] ?? null)
+                && (empty($marker['active']) || isset($snapshot['hashes']['state.tar'])));
+            foreach (['alloy-runtime', 'os-alloy'] as $component) {
+                $version = $snapshot['versions'][$component] ?? '';
+                Candidates::check($version !== '' && isset($snapshot['hashes']["$component-$version.pkg"])
+                    && (!$plan || $plan['previous'][$component] === $version));
+            }
             $marker['started'][$name] = true;
             self::put('maintenance', $marker);
         } else {
