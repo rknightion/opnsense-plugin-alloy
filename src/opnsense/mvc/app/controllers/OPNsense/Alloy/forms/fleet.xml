@@ -1,0 +1,58 @@
+<form>
+    <field>
+        <id>fleet.url</id>
+        <label>Fleet HTTPS endpoint</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>fleet.username</id>
+        <label>Account</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>fleet.id</id>
+        <label>Collector ID</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>fleet.name</id>
+        <label>Display name</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>fleet.token</id>
+        <label>Enrolment token</label>
+        <type>password</type>
+    </field>
+    <field>
+        <id>fleet.write_token</id>
+        <label>Pipeline write token</label>
+        <type>password</type>
+        <help>Optional. Exported as GCLOUD_RW_API_KEY.</help>
+    </field>
+    <field>
+        <id>fleet.share_token</id>
+        <label>Use enrolment token for writes</label>
+        <type>checkbox</type>
+        <help>Select only after confirming the token has both scopes.</help>
+    </field>
+    <field>
+        <id>fleet.attributes</id>
+        <label>Collector attributes</label>
+        <type>textbox</type>
+        <style>form-control</style>
+        <help>One name=value pair per line. The collector. prefix is reserved.</help>
+    </field>
+    <field>
+        <id>fleet.poll</id>
+        <label>Polling interval</label>
+        <type>text</type>
+        <help>At least 10s.</help>
+    </field>
+    <field>
+        <id>fleet.ca_ref</id>
+        <label>Fleet certificate authority</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+    </field>
+</form>

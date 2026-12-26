@@ -1,0 +1,7 @@
+<menu>
+    <Services>
+        <Alloy VisibleName="Grafana Alloy" url="/ui/alloy" cssClass="fa fa-line-chart fa-fw">
+            <item url="/ui/alloy/*" visibility="hidden"/>
+        </Alloy>
+    </Services>
+</menu>

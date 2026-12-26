@@ -1,0 +1,158 @@
+<form>
+    <field>
+        <id>general.enabled</id>
+        <label>Enable Alloy</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>general.mode</id>
+        <label>Configuration mode</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+    </field>
+    <field>
+        <id>general.stability</id>
+        <label>Stability level</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+    </field>
+    <field>
+        <id>general.live_debugging</id>
+        <label>Live debugging</label>
+        <type>checkbox</type>
+        <help>This exposes live telemetry for inspection.</help>
+    </field>
+    <field>
+        <label>Process and storage</label>
+        <type>header</type>
+        <collapse>1</collapse>
+    </field>
+    <field>
+        <id>general.user</id>
+        <label>Service account</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+        <help>Root permits pipelines to read privileged firewall files and devices.</help>
+    </field>
+    <field>
+        <id>general.storage</id>
+        <label>Storage directory</label>
+        <type>text</type>
+        <help>Choose this on first use. To relocate existing state, use Move storage.</help>
+    </field>
+    <field>
+        <id>general.shutdown</id>
+        <label>Component shutdown deadline</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>general.stop_timeout</id>
+        <label>Service stop timeout</label>
+        <type>text</type>
+        <help>Allow longer than the component shutdown deadline.</help>
+    </field>
+    <field>
+        <id>general.restart_delay</id>
+        <label>Restart delay</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>general.reporting</id>
+        <label>Usage reporting</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>general.community</id>
+        <label>Community components</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <label>Logging and HTTP server</label>
+        <type>header</type>
+        <collapse>1</collapse>
+    </field>
+    <field>
+        <id>general.log_level</id>
+        <label>Log level</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+    </field>
+    <field>
+        <id>general.log_format</id>
+        <label>Log format</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+    </field>
+    <field>
+        <id>general.address</id>
+        <label>Listen address</label>
+        <type>text</type>
+        <help>Use a loopback IP address unless remote access is required.</help>
+    </field>
+    <field>
+        <id>general.port</id>
+        <label>Listen port</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>general.http_user</id>
+        <label>HTTP username</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>general.http_password</id>
+        <label>HTTP password</label>
+        <type>password</type>
+    </field>
+    <field>
+        <id>general.cert_ref</id>
+        <label>Server certificate</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+    </field>
+    <field>
+        <id>general.ca_ref</id>
+        <label>Client certificate authority</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+        <help>Selecting a CA requires clients to present a trusted certificate.</help>
+    </field>
+    <field>
+        <id>general.pprof</id>
+        <label>Profiling endpoints</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>general.support_bundle</id>
+        <label>Support bundle</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <label>Internal tracing</label>
+        <type>header</type>
+        <collapse>1</collapse>
+    </field>
+    <field>
+        <id>general.tracing_enabled</id>
+        <label>Enable tracing</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>general.sampling_fraction</id>
+        <label>Sampling fraction</label>
+        <type>text</type>
+        <help>Use a number from 0 to 1.</help>
+    </field>
+    <field>
+        <id>general.send_traceparent</id>
+        <label>Send traceparent</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>general.tracing_outputs</id>
+        <label>Local tracing outputs</label>
+        <type>textbox</type>
+        <style>form-control</style>
+        <help>One component input per line. Fleet manages its own trace destinations.</help>
+    </field>
+</form>
