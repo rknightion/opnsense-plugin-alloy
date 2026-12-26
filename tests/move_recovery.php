@@ -118,7 +118,21 @@ function proc_open(array $args, array $descriptors, &$pipes)
     if ($args[0] === '/bin/cp' && !empty($GLOBALS['failCopy'])) {
         mkdir($args[3]);
         file_put_contents($args[3] . '/wal', 'partial copy');
+        $GLOBALS['nextPgrep'] = $GLOBALS['rollbackFailure'];
+        if ($GLOBALS['nextPgrep'] === 'timeout') {
+            Candidates::write(MOVE_DIR . '/process.json', ['timeout' => 0]);
+        }
         throw new RuntimeException('private path and validator output');
+    }
+    if ($args[0] === '/bin/pgrep' && isset($GLOBALS['nextPgrep'])) {
+        $pending = Candidates::read(MOVE_DIR . '/job-' . $GLOBALS['id'] . '.json');
+        $GLOBALS['savedCause'] = [$pending['result'], $pending['phase'] ?? null, $pending['reason'] ?? null];
+        $failure = $GLOBALS['nextPgrep'];
+        unset($GLOBALS['nextPgrep']);
+        if ($failure === 'exception') {
+            throw new RuntimeException('private rollback output');
+        }
+        return \proc_open(['/usr/bin/true'], $descriptors, $pipes);
     }
     $command = match ($args[0]) {
         '/bin/pgrep' => ['/usr/bin/false'],
@@ -210,13 +224,16 @@ try {
     Candidates::write("$dir/active.json", $old);
     Candidates::write($marker, $prior);
     $ample = 1024 ** 3;
+    $diagnosticMismatches = [];
     foreach ([
-        ['insufficient_space', 'checking_space', [16 * 1024 ** 2], 'conflict'],
-        ['space_unavailable', 'checking_space', [false], 'conflict'],
-        ['insufficient_space', 'checking_space', [$ample, 0], 'failed-stopped'],
-        ['validation_failed', 'validating', [$ample], 'failed'],
-        ['copy_failed', 'copying', [$ample, $ample], 'failed-stopped'],
-    ] as [$reason, $phase, $space, $result]) {
+        ['insufficient_space', 'checking_space', [16 * 1024 ** 2], 'conflict', null],
+        ['space_unavailable', 'checking_space', [false], 'conflict', null],
+        ['insufficient_space', 'checking_space', [$ample, 0], 'failed-stopped', null],
+        ['validation_failed', 'validating', [$ample], 'failed', null],
+        ['copy_failed', 'copying', [$ample, $ample], 'failed-stopped', null],
+        ['copy_failed', 'copying', [$ample, $ample], 'failed-stopping', 'timeout'],
+        ['copy_failed', 'copying', [$ample, $ample], 'failed', 'exception'],
+    ] as [$reason, $phase, $space, $result, $rollbackFailure]) {
         $commands = $messages = [];
         $failCopy = $reason === 'copy_failed';
         Candidates::$error = $reason === 'validation_failed' ? new RuntimeException('sensitive validator text') : null;
@@ -227,21 +244,51 @@ try {
             'action' => 'moveStorage', 'revision' => 'old', 'result' => 'pending',
         ]);
         $actual = Runtime::control('work', $nonce);
-        if ($actual !== $result || !empty($space) || (($result === 'failed-stopped') !== in_array('/bin/pgrep', $commands))) {
+        $expectsStop = $result === 'failed-stopped' || $rollbackFailure !== null;
+        if ($actual !== $result || !empty($space) || ($expectsStop !== in_array('/bin/pgrep', $commands))) {
             throw new LogicException("Wrong ordering or outcome for $reason ($actual)");
+        }
+        $initialLog = [['alloy', LOG_ERR, "operation=moveStorage result=$result phase=$phase reason=$reason"]];
+        if ($rollbackFailure === null) {
+            Candidates::check(Runtime::status($id)['operation'] == compact('id', 'result', 'reason', 'phase'));
+            Candidates::check($messages === $initialLog);
+        } else {
+            Candidates::check($savedCause === ['pending', 'copying', 'copy_failed']);
+            $initialStatus = Runtime::status($id);
+            Candidates::check($initialStatus['recoverable'] && is_file("$dir/journal.json"));
+            $jobPath = "$dir/job-$id.json";
+            $jobFields = compact('result', 'reason', 'phase');
+            $initialJob = array_intersect_key(Candidates::read($jobPath), $jobFields);
+            $initialLogsMatch = $messages === $initialLog;
+            Candidates::check(Runtime::control('recover', '') === 'failed-stopped');
+            $recoveredStatus = Runtime::status($id);
+            Candidates::check(!$recoveredStatus['recoverable']);
+            $recoveredJob = array_intersect_key(Candidates::read($jobPath), $jobFields);
+            $recoveredFields = ['result' => 'failed-stopped'] + $jobFields;
+            $recoveredLog = ['alloy', LOG_ERR, "operation=moveStorage result=failed-stopped phase=$phase reason=$reason"];
+            if ($initialStatus['operation'] != ['id' => $id] + $jobFields || $initialJob != $jobFields
+                || $recoveredStatus['operation'] != ['id' => $id] + $recoveredFields || $recoveredJob != $recoveredFields
+                || !$initialLogsMatch || !in_array($messages, [$initialLog, [...$initialLog, $recoveredLog]], true)) {
+                $diagnosticMismatches[] = "Rollback $rollbackFailure masked copying/copy_failed: "
+                    . "worker={$initialJob['phase']}/{$initialJob['reason']}, "
+                    . "recovered={$recoveredJob['phase']}/{$recoveredJob['reason']} or incorrect API/syslog";
+            }
         }
         Candidates::check(Config::$model === $before && Candidates::read("$dir/active.json") === $old
             && Candidates::read($marker) === $prior && !file_exists("$dir/journal.json")
             && file_get_contents("$original/$state/wal") === 'old samples');
-        Candidates::check(Runtime::status($id)['operation'] == compact('id', 'result', 'reason', 'phase'));
-        Candidates::check($messages === [['alloy', LOG_ERR, "operation=moveStorage result=$result phase=$phase reason=$reason"]]);
         if ($failCopy) {
             Candidates::check(file_get_contents("$target/$state/wal") === 'partial copy');
+            unlink("$target/$state/wal");
+            rmdir("$target/$state");
         } else {
             Candidates::check(scandir($target) === ['.', '..']);
         }
     }
-    echo "Move checked capacity before stop and again offline. Job and syslog matched, partial copy retained\n";
+    if ($diagnosticMismatches) {
+        throw new LogicException(implode("\n", $diagnosticMismatches));
+    }
+    echo "Move checked capacity before stop and again offline. Copy diagnostics survived rollback retries\n";
     // A worker and the status-only API must not project arbitrary exceptions or stale diagnostics.
     $messages = [];
     Candidates::$error = new DomainException('private validator message');

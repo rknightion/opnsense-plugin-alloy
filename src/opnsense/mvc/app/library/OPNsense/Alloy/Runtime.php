@@ -28,7 +28,7 @@ final class Runtime
     private const REASONS = [
         'busy', 'stale', 'maintenance', 'restore_required', 'apply_required', 'unsafe_move',
         'recovery_required', 'handover', 'no_recovery', 'invalid_configuration', 'unreadable_source',
-        'insufficient_space', 'interrupted',
+        'insufficient_space', 'interrupted', 'unmatched_source',
     ];
 
     private static function lock(string $name, callable $fn): mixed
@@ -645,12 +645,14 @@ final class Runtime
     {
         $id = array_key_exists('request', $transaction) ? $transaction['request'] : self::$request;
         if ($id && preg_match(self::UUID, $id) && ($job = self::get("job-$id"))) {
+            $prior = self::diagnostic($job);
             if ($result !== 'succeeded' && !$failure) {
-                $prior = self::diagnostic($job);
                 $failure = $prior['phase'] && $prior['reason'] ? $prior
                     : ['phase' => 'recovering', 'reason' => 'interrupted'];
             }
-            self::record($id, $job, $result, $failure);
+            if ($job['result'] !== $result || ($failure && $prior !== $failure)) {
+                self::record($id, $job, $result, $failure);
+            }
         }
         self::remove('journal');
         return $result;
@@ -658,7 +660,42 @@ final class Runtime
 
     private static function failed(array $transaction, ?array $failure = null): string
     {
+        $id = self::$request;
+        $job = [];
+        if ($failure && $id) {
+            // Save the cause before rollback can interrupt this worker. Keep the job pending.
+            try {
+                $job = self::get("job-$id");
+                if ($job) {
+                    self::put("job-$id", $failure + $job);
+                }
+            } catch (Throwable) {
+                // A diagnostic write must not prevent rollback. Retry at terminal publication.
+            }
+        }
         self::$step = 'recovering';
+        try {
+            $incomplete = self::rollback($transaction);
+        } catch (Throwable $error) {
+            if (!$job) {
+                throw $error;
+            }
+            $incomplete = $error instanceof DomainException ? 'conflict' : 'failed';
+        }
+        if ($incomplete !== null) {
+            // Publish under the service lock, leaving the journal for the next recovery.
+            if ($job) {
+                self::record($id, $job, $incomplete, $failure);
+            }
+            return $incomplete;
+        }
+        $restored = $transaction['running'] && !empty($transaction['old']['generation']);
+        return self::finish($transaction, $restored ? 'failed-restored' : 'failed-stopped', $failure);
+    }
+
+    /** Return the observed outcome only if the journal still needs recovery. */
+    private static function rollback(array $transaction): ?string
+    {
         if (!self::stop()) {
             return 'failed-stopping';
         }
@@ -679,8 +716,7 @@ final class Runtime
         if (isset($new['generation']) && $new['generation'] !== ($old['generation'] ?? '')) {
             Candidates::discard($new['generation']);
         }
-        $result = $transaction['running'] && !empty($old['generation']) ? 'failed-restored' : 'failed-stopped';
-        return self::finish($transaction, $result, $failure);
+        return null;
     }
 
     private static function resume(array $active): bool
@@ -1018,10 +1054,15 @@ final class Runtime
         } finally {
             self::$request = null;
         }
-        // finish() publishes the outcome, including the original failure, before clearing the journal.
+        // Rollback may already have published a terminal outcome under the service lock.
         $current = self::get("job-$id");
         if (($current['result'] ?? '') !== 'pending') {
             return $current['result'] ?? $result;
+        }
+        // A terminal write may have failed after the cause was saved on the pending job.
+        $prior = self::diagnostic($current);
+        if ($prior['phase'] && $prior['reason']) {
+            $failure = $prior;
         }
         self::record($id, $job, $result, $result === 'succeeded' ? null : ($failure ?? self::failure()));
         return $result;
