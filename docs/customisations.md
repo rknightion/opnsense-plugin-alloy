@@ -26,7 +26,9 @@ Use **Advanced** to add Alloy syntax inside a generated block. In Local mode you
 
 For a generated block, paste only the contents. Do not repeat its outer braces or set a generated field such as `forward_to` twice. Use the [settings fields](settings.md) to change values the plugin already supplies.
 
-Use LF or CRLF line endings. Keep double-quoted strings on one line. For a literal value that spans multiple lines, enclose it in backticks.
+Use UTF-8 text without null bytes and LF or CRLF line endings. Keep double-quoted strings on one line. For a literal value that spans multiple lines, enclose it in backticks. The renderer preserves the indentation and line breaks you supply.
+
+In `local.additional`, choose component labels without backslashes.
 
 ## Label a target before scraping
 
