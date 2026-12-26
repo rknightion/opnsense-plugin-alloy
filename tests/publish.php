@@ -4,7 +4,7 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../tools/publish.php';
+require_once __DIR__ . '/../tools/archive.php';
 
 function syntheticCandidate(array $inputs): void
 {
@@ -60,6 +60,54 @@ function rejectCandidate(array $inputs, OpenSSLAsymmetricKey $key, string $expec
         return;
     }
     throw new RuntimeException("Expected rejection: $expected");
+}
+
+function verifyArchives(array $inputs, string $repo): void
+{
+    $packages = array_map('basename', glob('release/*.pkg'));
+    $package = "$repo/All/{$packages[0]}";
+    $original = file_get_contents($package);
+    file_put_contents($package, 'changed');
+    try {
+        writeReleaseAssets($inputs);
+        throw new RuntimeException('Accepted a changed package');
+    } catch (RuntimeException $error) {
+        checkRepository($error->getMessage() === "Signed package differs from the approved bundle: {$packages[0]}"
+            && !file_exists('assets'), $error->getMessage());
+    }
+    file_put_contents($package, $original);
+    // Empty directories can disappear between the signing and publication jobs.
+    rmdir('signed/bootstrap/revoked');
+    writeReleaseAssets($inputs);
+    $sums = '';
+    $files = [...$packages, 'manifest.json', 'alloy-bootstrap.tar.gz', 'alloy-migration.tar.gz', 'alloy-repository.tar.gz'];
+    sort($files, SORT_STRING);
+    foreach ($files as $file) {
+        $sums .= hash_file('sha256', "assets/$file") . "  $file\n";
+    }
+    checkRepository(file_get_contents('assets/SHA256SUMS') === $sums, 'Incorrect release checksums');
+    foreach ([...$packages, 'manifest.json'] as $file) {
+        checkRepository(file_get_contents("assets/$file") === file_get_contents("release/$file"), "Changed $file");
+    }
+    foreach (['bootstrap' => 'signed/bootstrap', 'repository' => 'signed/www', 'migration' => 'release'] as $name => $source) {
+        $archive = "assets/alloy-$name.tar.gz";
+        $members = explode("\n", rtrim(repositoryRun(['/usr/bin/tar', '-tzf', $archive]), "\n"));
+        $expected = [basename($source) . '/'];
+        $tree = new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS);
+        foreach (new RecursiveIteratorIterator($tree, RecursiveIteratorIterator::SELF_FIRST) as $entry) {
+            $path = $entry->getPathname();
+            $member = $name === 'migration' ? $path : substr($path, strlen('signed/'));
+            $expected[] = $member . ($entry->isDir() ? '/' : '');
+            if ($entry->isFile()) {
+                checkRepository(repositoryRun(['/usr/bin/tar', '-xzOf', $archive, $member]) === file_get_contents($path),
+                    "Archive payload mismatch in $member");
+            }
+        }
+        sort($expected, SORT_STRING);
+        checkRepository($members === $expected, "Unexpected archive members in $name");
+    }
+    checkRepository(is_dir('signed/bootstrap/revoked'), 'Missing empty revocation directory');
+    echo "Release archives, exact members, payloads, checksums and tamper rejection passed\n";
 }
 
 umask(0077);
@@ -131,6 +179,7 @@ try {
         && str_contains(file_get_contents('signed/bootstrap/Alloy.conf'), "https://rknightion.github.io/opnsense-plugin-alloy/$track"),
         'Unexpected bootstrap or metadata');
     echo "Verified both catalogue signatures, bootstrap, key pinning and candidate tamper rejection\n";
+    verifyArchives($inputs, $repo);
 } finally {
     chdir($cwd);
     repositoryRun(['/bin/rm', '-rf', $dir]);

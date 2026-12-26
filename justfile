@@ -19,11 +19,12 @@ fmt:
 fmt-check:
     just --fmt --check
 
-# Check tracked whitespace and the dependency update configuration.
+# Check committed and pending changes, configuration syntax and executable scripts.
 [group('check')]
 lint:
+    git diff --check "$(git hash-object -t tree /dev/null)" HEAD
     git diff --check HEAD
-    php -r 'json_decode(file_get_contents("renovate.json"), true, flags: JSON_THROW_ON_ERROR);'
+    git ls-files -z | php tools/lint.php
     git ls-files -z -- '*.php' '*.inc' | xargs -0 -n 1 php -l
 
 # Verify that the task interface can be read by automation.
@@ -66,8 +67,19 @@ package-runtime archive='':
 
 # Build a throwaway upgrade target without changing the release pair.
 [group('package')]
-package-next-runtime:
-    PKG_REVISION="$(php -r 'require "tools/repository.php"; echo packageRevision() + 1;')" just package-runtime
+package-next-runtime archive='':
+    PKG_REVISION="$(php -r 'require "tools/repository.php"; echo packageRevision() + 1;')" just package-runtime {{ quote(archive) }}
+
+# Build the release and upgrade-test runtimes from one verified download.
+[group('build')]
+[script('bash')]
+package-runtimes:
+    set -euo pipefail
+    work=$(mktemp -d)
+    trap 'rm -f "$work/alloy.zip"; rmdir "$work"' EXIT
+    php tools/package.php fetch "$work/alloy.zip"
+    just package-runtime "$work/alloy.zip"
+    just package-next-runtime "$work/alloy.zip"
 
 # Install, exercise and remove the runtime in a clean FreeBSD guest.
 [group('check')]

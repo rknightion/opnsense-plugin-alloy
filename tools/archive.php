@@ -24,17 +24,17 @@ function archiveAssets(string $output, string $directory, array $members): void
 {
     sort($members, SORT_STRING);
     // List every entry explicitly so a directory member cannot introduce other files.
-    repositoryRun(['/usr/bin/env', '-u', 'TAR_OPTIONS', '-u', 'GZIP', 'tar', '--format=ustar',
+    $tar = in_array(PHP_OS_FAMILY, ['Darwin', 'BSD'], true) ? 'gtar' : 'tar';
+    repositoryRun(['/usr/bin/env', '-u', 'TAR_OPTIONS', '-u', 'GZIP', $tar, '--format=ustar',
         '--numeric-owner', '--owner=0', '--group=0', '--mode=u=rw,go=r,a+X', '--mtime=@0',
         '--hard-dereference', '--no-recursion', '--use-compress-program=gzip -n',
         '--create', '--file', $output, '--directory', $directory, '--', ...$members]);
 }
 
-function writeReleaseAssets(): void
+function writeReleaseAssets(array $inputs): void
 {
     $approved = getenv('MANIFEST_SHA256') ?: '';
     checkRepository(preg_match('/^[0-9a-f]{64}$/D', $approved) === 1, 'Supply the approved MANIFEST_SHA256');
-    $inputs = releaseInputs() + ['source_commit' => sourceRevision()];
     $report = candidate($inputs, $approved);
     $packages = [];
     $track = $report['track']['path'];
@@ -83,13 +83,15 @@ function writeReleaseAssets(): void
     echo "Prepared signed release assets in assets/\n";
 }
 
-set_error_handler(static function (): never {
-    throw new RuntimeException('Release asset preparation failed');
-});
-try {
-    checkRepository($argc === 1, 'Use php tools/archive.php without arguments');
-    writeReleaseAssets();
-} catch (Throwable $error) {
-    fwrite(STDERR, $error->getMessage() . "\n");
-    exit(1);
+if (realpath($argv[0] ?? '') === __FILE__) {
+    set_error_handler(static function (): never {
+        throw new RuntimeException('Release asset preparation failed');
+    });
+    try {
+        checkRepository($argc === 1, 'Use php tools/archive.php without arguments');
+        writeReleaseAssets(releaseInputs() + ['source_commit' => sourceRevision()]);
+    } catch (Throwable $error) {
+        fwrite(STDERR, $error->getMessage() . "\n");
+        exit(1);
+    }
 }

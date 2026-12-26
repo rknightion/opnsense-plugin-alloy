@@ -29,11 +29,34 @@ function rejectEdit(array $old, array $request, string $expected): void
     throw new RuntimeException("Expected $expected");
 }
 
+$acl = simplexml_load_file("$app/models/OPNsense/Alloy/ACL/ACL.xml");
+$roles = [];
+foreach ($acl as $key => $role) {
+    $paths = array_map('strval', $role->xpath('patterns/pattern'));
+    sort($paths);
+    verifyModel(!isset($roles[$key]));
+    $roles[$key] = [(string)$role->authority, $paths];
+}
+ksort($roles);
+verifyModel($roles === [
+    'page-services-alloy' => ['unrestricted', [
+        'api/alloy/service/*', 'api/alloy/settings/*', 'ui/alloy', 'ui/alloy/status',
+    ]],
+    'page-status-alloy' => ['limited', ['api/alloy/service/status', 'ui/alloy/status']],
+]);
+
 $schema = simplexml_load_file("$app/models/OPNsense/Alloy/Alloy.xml")->items;
 foreach (array_merge(array_values(Settings::SECRETS), ['environmentValues']) as $name) {
     verifyModel((string)$schema->$name['type'] === 'UpdateOnlyTextField');
 }
 $initial = ['revision' => '0', 'state' => '', 'alloy' => Renderer::defaults()];
+$general = $initial['alloy']['general'];
+verifyModel($general['enabled'] === false && $general['mode'] === 'fleet' && $general['user'] === 'alloy'
+    && $general['address'] === '127.0.0.1' && $general['port'] === 12345
+    && $general['stability'] === 'generally-available' && $general['live_debugging'] === false
+    && $general['pprof'] === false && $general['support_bundle'] === false);
+verifyModel($initial['alloy']['fleet']['share_token'] === false
+    && $initial['alloy']['metrics']['enabled'] === false && $initial['alloy']['logs']['enabled'] === false);
 $fleet = json_decode(file_get_contents(__DIR__ . '/fixtures/fleet.json'), true, flags: JSON_THROW_ON_ERROR);
 $request = ['expected_revision' => '0', 'alloy' => $fleet];
 rejectEdit($initial, $request, 'fleet.acknowledgement_required');
@@ -60,7 +83,22 @@ rejectEdit($after, ['expected_revision' => 'changed'] + $request, 'stale_revisio
 [$removed] = Settings::edit($after, $base + ['alloy' => ['environment' => [$id => null]]], false);
 verifyModel($removed['alloy']['environment'] === []);
 $local = json_decode(file_get_contents(__DIR__ . '/fixtures/local.json'), true, flags: JSON_THROW_ON_ERROR);
+$local['general']['http_user'] = 'reader';
+$local['general']['http_password'] = 'HTTP_CANARY';
 [$active] = Settings::edit($initial, $base + ['alloy' => $local], false);
+foreach (['general.http_password', 'metrics.token', 'logs.token'] as $key) {
+    [$section, $field] = explode('.', $key);
+    $empty = [$section => [$field => '']];
+    [$retained, $result] = Settings::edit($active, $base + ['alloy' => $empty], false);
+    [$public, $private] = Settings::split($retained['alloy']);
+    verifyModel($public[$section][$field] === '' && $private[$key] === $local[$section][$field]
+        && !str_contains(json_encode([$public, $result], JSON_THROW_ON_ERROR), 'CANARY'));
+    // Clear one value with its consumer disabled, leaving every other value intact.
+    $empty[$section] += $section === 'general' ? ['http_user' => ''] : ['enabled' => false];
+    [$cleared] = Settings::edit($retained, $base + ['alloy' => $empty, 'clear' => [$key]], false);
+    $private[$key] = '';
+    verifyModel(Settings::split($cleared['alloy'])[1] === $private);
+}
 foreach (['host', 'enabled'] as $field) {
     [$disabled, $view] = Settings::edit($active, $base + ['alloy' => ['metrics' => [$field => false]]], false);
     verifyModel(!in_array('metrics.host.relabel', $view['blocks'], true));
