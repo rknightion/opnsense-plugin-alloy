@@ -2,7 +2,7 @@
 
 // SPDX-License-Identifier: BSD-2-Clause
 // On an isolated, disposable OPNsense VM with synthetic settings and no concurrent writers:
-// php tests/lab/api_secrets.php --disposable-guest [WebGUI-DNS-name public-CA-file [port]]
+// php -d allow_url_fopen=1 tests/lab/api_secrets.php --disposable-guest [WebGUI-DNS-name public-CA-file [port]]
 // Defaults use the configured WebGUI hostname, port and public certificate. For a CA-signed
 // installation supply the CA chain. The script never follows redirects or leaves loopback.
 // Use a fresh model or local settings with both Fleet secret slots empty. No Apply or user sync.
@@ -100,6 +100,14 @@ try {
                 }
             }
             verifyApi($pem && openssl_x509_read($pem), 'WebGUI certificate unavailable');
+            // A clone may have been renamed without reissuing its self-signed certificate.
+            // Always connect to loopback and validate against the configured certificate.
+            $certInfo = openssl_x509_parse($pem);
+            $dns = array_values(preg_grep('/^DNS:/', explode(', ', $certInfo['extensions']['subjectAltName'] ?? '')));
+            if ($dns && !in_array("DNS:$host", $dns, true)) {
+                $host = substr($dns[0], 4);
+                verifyApi((bool)filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME), 'Invalid certificate DNS name');
+            }
             $temp = tmpfile();
             verifyApi($temp && fwrite($temp, $pem) === strlen($pem) && fflush($temp), 'CA staging failed');
             $ca = stream_get_meta_data($temp)['uri'];

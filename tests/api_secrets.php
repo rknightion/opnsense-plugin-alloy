@@ -37,9 +37,12 @@ function exerciseSecrets(string $host, int $port, string $ca, array $admin, arra
         use ($host, $port, $ca, $admin, $reader, $hidden): array {
         $auth = $readonly ? $reader : $admin;
         $headers = [
-            "Host: $host:$port", 'Content-Type: application/json', 'Accept: application/json',
+            "Host: $host:$port", 'Accept: application/json',
             'Authorization: Basic ' . base64_encode($auth['key'] . ':' . $auth['secret']),
         ];
+        if ($body !== null) {
+            $headers[] = 'Content-Type: application/json';
+        }
         $context = stream_context_create([
             'http' => [
                 'method' => $body === null ? 'GET' : 'POST', 'header' => $headers, 'timeout' => 35,

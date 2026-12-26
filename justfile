@@ -84,3 +84,8 @@ lab-acceptance:
 [group('lab')]
 lab-lifecycle:
     php tests/lab/lifecycle.php --disposable-guest
+
+# Check authenticated settings with disposable users on the isolated guest.
+[group('lab')]
+lab-api:
+    php -d allow_url_fopen=1 tests/lab/api_secrets.php --disposable-guest

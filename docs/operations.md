@@ -19,6 +19,10 @@ php tests/lab/lifecycle.php --disposable-guest
 
 The receiver exits after the first command. The synthetic collector keeps running for the second command and can queue retries. Run both promptly, then stop Alloy with `service alloy stop` and discard the guest or revert its clean snapshot. Revert before repeating acceptance. Never point this fixture at another tenant. Record pass or failure and the stage reached. Do not publish the private store, payloads or raw logs. Qualify browser and API access, real reboot, package replacement, restore, uninstallation, Fleet outage and end-to-end cloud delivery separately.
 
+## Authenticated API check
+
+On the disposable guest after the lifecycle test, stop the collector. Run `php -d allow_url_fopen=1 tests/lab/api_secrets.php --disposable-guest`. Only this PHP CLI invocation enables the HTTP wrapper. The script uses temporary accounts and verifies HTTPS against the configured WebGUI certificate over loopback. It restores the synthetic settings under a new pending revision and removes the accounts. Only use this on an isolated guest with an HTTPS WebGUI and synthetic settings.
+
 ## Service controls
 
 Use the plugin page or its service API as a full administrator. The general services widget shows status only. A status-only account can inspect the plugin summary. Keep settings access restricted to administrators you trust with all privileges of the service account. Root and Fleet publishers can expose privileged firewall data.
