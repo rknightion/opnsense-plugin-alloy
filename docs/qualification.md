@@ -1,10 +1,28 @@
 # Appliance qualification log
 
-These are development builds tested on 26 December 2026. They establish what worked on each build. A production release still needs its own qualification.
+The following tests ran on 26 December 2026. Each result applies to the precise package pair listed.
 
 The disposable guests ran OPNsense 26.7.11p3, FreeBSD 15.1-RELEASE-p8 amd64 and PHP 8.5.14. Offline tests used synthetic identities, loopback HTTPS and local receivers. The connected guest could reach only the test endpoints and signed package feed. The 1.23.0 runtime was Grafana's FreeBSD amd64 release. The [runtime pin](../packaging/upstream.json) records the upstream commit, archive, binary and licence digests.
 
-## Results
+## Public release v1.0.0_1
+
+[Candidate build](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51959996972) · [Publication](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51960982240) · [Release files](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_1)
+
+| Item | Commit or SHA-256 |
+| --- | --- |
+| Source | `eb9c09bf18acbec127cfa9ad9f47c30dba7c388f` |
+| Approved manifest | `fcff316406ea139c8393b1f691f0c7a2d8ff11b8450d494e63c17d843c590362` |
+| alloy-runtime 1.23.0_1 | `eb0aa7c9dffb4f0bbf2c8edb21147c80a1459f3a5f954a5c464ec3d5891d0027` |
+| os-alloy 1.0.0_1 | `f5df0fe81690c03a5b81647b96f28280f69ed80e1778746e8d6fff0f220a0a82` |
+
+- A clean installation from a test-signed copy of this candidate delivered a labelled Prometheus sample and matching Loki entry. Fleet mode suppressed local inputs. Invalid syntax and duplicate blocks were rejected. Reapplying preserved the child PID and generation. Five interrupted phases recovered and committed cleanup preserved the ready process. The API credential checks passed.
+- On a separate guest, installing only the new runtime over the [previous pair](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0) produced a rollback hold. The retained recovery helper restored the old pair, configuration and queue. The planned two-package transaction then installed both approved versions. Maintenance cleared, the active and saved revisions matched and the stopped collector remained stopped.
+- The publisher verified the approved digest and fetched the signed packages with native FreeBSD pkg. All six HTTPS repository files matched the archived catalogue byte for byte. The release checksums, bootstrap and migration files matched the approved inputs.
+- With the published bootstrap on a clean appliance, an unrelated fingerprint produced a trust error and exposed zero packages. The trusted fingerprint exposed exactly two packages. Both fetched hashes matched the table. Installing `os-alloy` from GitHub Pages pulled in its runtime dependency. Installed file checks passed and the recovery helper retained both packages.
+
+The release changes the package revision. The Grafana Alloy executable remains at 1.23.0. The live feed test covers fresh installation. The planned upgrade used verified local copies of the same package files.
+
+## Development builds
 
 | Build | Exercise | Observed result |
 | --- | --- | --- |
