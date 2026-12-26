@@ -263,6 +263,8 @@ Proof: install/query/remove the runtime on the disposable target, execute versio
 
 ### 3. Model, renderer and settings contract
 
+The schema, typed patch handling and renderer are implemented. Hosted CI uses the shared setup-just action with PHP 8.5. The appliance API and persistence checks follow with the service writer.
+
 Under `src/opnsense/mvc/app/` create `models/OPNsense/Alloy/Alloy.php`, `models/OPNsense/Alloy/Alloy.xml`, `models/OPNsense/Alloy/ACL/ACL.xml`, `controllers/OPNsense/Alloy/Api/SettingsController.php` and `library/OPNsense/Alloy/{Config.php,Renderer.php,Fragments.php,Candidates.php,Catalogue.php}`. No migration for initial schema 1.0.0. Before the Save test add `src/opnsense/scripts/OPNsense/Alloy/{control.php,launcher.php}` for validation under the service account, `src/opnsense/service/conf/actions.d/actions_alloy.conf` for the nonce action, and `packaging/os-alloy/+PRE_INSTALL.pre` for account setup. Stage these on the isolated fixture. Add `tests/fixtures/{fleet.json,local.json}`, `tests/{renderer.php,model_contract.php,api_secrets.php}` and `docs/api.md`.
 
 Use `ApiControllerBase` with explicit routes and full-admin and write checks. GET `/api/alloy/settings/get` returns `{version:1,revision:"0",alloy:{...},is_set:{...}}` on a new model. POST set, validate, preview and blocks consume the same candidate. Example JSON for set is `{"expected_revision":"0","alloy":{"general":{"enabled":false,"stability":"public-preview"}}}`. Success returns `{"result":"saved","revision":"<uuid>"}`. Only set persists. Reject unknown keys. Return 403 denied, 409 stale or state conflict, 422 invalid with field keys and stable error codes, 503 backend unavailable. Never echo submitted values.

@@ -5,6 +5,9 @@ It aims to manage Grafana Alloy through pkg, the OPNsense settings page and its 
 Fleet Management owns the pipelines in Fleet mode. Local mode provides guided
 Prometheus and Loki settings with per-block customisation.
 
+The renderer supports both modes. To test it against a local Alloy 1.23.0
+binary, run `ALLOY_BIN=/path/to/alloy just check` with PHP 8.5.
+
 There is no qualified release yet. See the [design](docs/design.md) for the
 package and migration plan and [testing guide](docs/testing.md) for the proof required.
 

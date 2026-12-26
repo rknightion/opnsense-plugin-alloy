@@ -1,0 +1,18 @@
+{
+    "general": {"enabled": true, "http_user": "operator", "http_password": "test"},
+    "fleet": {
+        "url": "https://fleet.example.invalid",
+        "id": "example-collector",
+        "name": "Example",
+        "username": "12345",
+        "token": "ENROL_CANARY",
+        "write_token": "WRITE_CANARY",
+        "attributes": {"site": "example"}
+    },
+    "environment": {
+        "10000000-0000-4000-8000-000000000001": {"name": "EXAMPLE", "value": "LOCAL_CANARY", "scope": "local"}
+    },
+    "customisations": {
+        "20000000-0000-4000-8000-000000000001": {"target": "fleet.remotecfg", "order": 1, "text": "http_headers = {\"Example\" = [`CUSTOM_CANARY}`, \"{\\\"}\" ]} // }\n/* } */"}
+    }
+}

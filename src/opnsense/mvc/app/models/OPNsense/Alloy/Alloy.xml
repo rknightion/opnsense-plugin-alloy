@@ -1,0 +1,21 @@
+<model>
+    <mount>//OPNsense/Alloy</mount>
+    <version>1.0.0</version>
+    <items>
+        <revision type="TextField"/>
+        <state type="TextField"/>
+        <general type="JsonField"/>
+        <fleet type="JsonField"/>
+        <metrics type="JsonField"/>
+        <logs type="JsonField"/>
+        <environment type="JsonField"/>
+        <arguments type="JsonField"/>
+        <customisations type="JsonField"/>
+        <httpPassword type="UpdateOnlyTextField"/>
+        <fleetToken type="UpdateOnlyTextField"/>
+        <writeToken type="UpdateOnlyTextField"/>
+        <metricsToken type="UpdateOnlyTextField"/>
+        <logsToken type="UpdateOnlyTextField"/>
+        <environmentValues type="UpdateOnlyTextField"/>
+    </items>
+</model>

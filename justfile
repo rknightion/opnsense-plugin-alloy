@@ -31,6 +31,8 @@ lint:
 test:
     just --dump --dump-format json > /dev/null
     php tests/package_contract.php
+    php tests/renderer.php
+    php tests/model_contract.php
 
 # Run the portable checks.
 [group('check')]
