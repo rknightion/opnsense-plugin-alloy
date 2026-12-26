@@ -103,16 +103,20 @@ remotecfg \{
   \}
 \}\n?\z~
 REGEX;
-        $env = self::environment($environment);
+        $legacyEnvironment = $env = self::environment($environment);
+        $shareToken = false;
         $daemon = preg_match($launcher, $rc, $run) !== 1;
         if ($daemon) {
             [$f, $writers] = self::daemon($rc, $bootstrap);
-            insist(($env['ALLOY_LOCAL_TOKEN'] ?? '') !== '' && !array_intersect_key($env,
-                array_flip(['GCLOUD_FM_TOKEN', 'GCLOUD_FM_COLLECTOR_ID', 'GCLOUD_RW_API_KEY'])), 'ambiguous_environment');
+            insist(($env['ALLOY_LOCAL_TOKEN'] ?? '') !== '' && !isset($env['GCLOUD_FM_TOKEN'])
+                && ($env['GCLOUD_FM_COLLECTOR_ID'] ?? $f['id']) === $f['id']
+                && ($env['GCLOUD_RW_API_KEY'] ?? null) !== '', 'ambiguous_environment');
+            $shareToken = !isset($env['GCLOUD_RW_API_KEY']);
             $run = ['cwd' => '/', 'address' => '127.0.0.1', 'port' => '12345', 'stability' => 'experimental'];
             $path = '/data-alloy';
             $env['GCLOUD_FM_COLLECTOR_ID'] = $f['id'];
-            $env['GCLOUD_FM_TOKEN'] = $env['GCLOUD_RW_API_KEY'] = $env['ALLOY_LOCAL_TOKEN'];
+            $env['GCLOUD_FM_TOKEN'] = $env['ALLOY_LOCAL_TOKEN'];
+            $env['GCLOUD_RW_API_KEY'] ??= $env['ALLOY_LOCAL_TOKEN'];
         } else {
             insist(preg_match($fleet, $bootstrap, $f) === 1, 'unsupported_layout');
             $path = str_starts_with($run['path'], '/') ? $run['path'] : $run['cwd'] . '/' . $run['path'];
@@ -132,8 +136,8 @@ REGEX;
             ],
             'fleet' => [
                 'url' => $f['url'], 'username' => $f['account'], 'id' => $env['GCLOUD_FM_COLLECTOR_ID'],
-                'token' => $env['GCLOUD_FM_TOKEN'], 'share_token' => $daemon,
-                'write_token' => $daemon ? '' : ($env['GCLOUD_RW_API_KEY'] ?? ''), 'poll' => $f['poll'],
+                'token' => $env['GCLOUD_FM_TOKEN'], 'share_token' => $shareToken,
+                'write_token' => $shareToken ? '' : ($env['GCLOUD_RW_API_KEY'] ?? ''), 'poll' => $f['poll'],
             ],
             'environment' => [],
         ];
@@ -154,12 +158,11 @@ REGEX;
             $summary += ['legacy_listener' => '0.0.0.0:12345', 'plugin_storage' => '/var/db/alloy',
                 'removed_writers' => $writers, 'requires_independent_remote_writers' => true];
             $args = [self::BIN, 'run', self::CONFIG, '--stability.level=experimental', '--server.http.listen-addr=0.0.0.0:12345'];
-            // Restore only the names that existed on the legacy collector.
-            unset($env['GCLOUD_FM_TOKEN'], $env['GCLOUD_FM_COLLECTOR_ID'], $env['GCLOUD_RW_API_KEY']);
+            $summary['shared_write_credential'] = $shareToken;
         } else {
             $args = explode(' ', substr(explode("\n", $rc)[2], strlen('exec ')));
         }
-        return compact('model', 'summary', 'args', 'env', 'daemon') + ['cwd' => $run['cwd']];
+        return compact('model', 'summary', 'args', 'daemon') + ['env' => $legacyEnvironment, 'cwd' => $run['cwd']];
     }
 }
 
@@ -350,8 +353,11 @@ class MigrationHost
     public function verify(string $revision, bool $running): void
     {
         require_once '/usr/local/etc/inc/config.inc';
-        insist(Config::snapshot()['revision'] === $revision
-            && Runtime::control('status', '') === ($running ? 'running' : 'stopped'), 'plugin_changed');
+        $status = Runtime::status();
+        insist($status['saved_revision'] === $revision && $status['active_revision'] === $revision
+            && !$status['restore_required'] && !$status['maintenance'] && !$status['recovery']
+            && $status['process'] === ($running ? 'running' : 'stopped')
+            && (!$running || ($status['ready'] && $status['health'] === 'healthy')), 'plugin_changed');
     }
 
     public function undo(?string $revision): void

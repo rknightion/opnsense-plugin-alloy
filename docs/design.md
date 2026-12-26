@@ -205,7 +205,7 @@ Before installation, stage the verified standalone migration and recovery PHP to
 
 The synthetic import fixture models these conventional unmanaged paths `/usr/local/sbin/alloy`, `/usr/local/etc/rc.d/alloy`, `/usr/local/etc/alloy/config.alloy` and `/usr/local/etc/alloy/alloy.env`. Compare launcher and bootstrap against a reviewed layout, extracting literal run flags and the supported Fleet/base fields only. Accept blank lines, comments and single-line NAME=value assignments with optional export and literal single or double quoting. Reject expansion, substitution, escapes, duplicates, arbitrary commands and ambiguous syntax. Map credentials to update-only fields, other required names to approved entries. Unsupported syntax requires explicit mapping and validation before stopping anything.
 
-The supervised rc.subr import requires the live root-owned daemon and its matching child running from `/`. Preserve the stopped `/data-alloy` tree, copy it to a fresh UUID below `/var/db/alloy` and record the change from a wildcard listener to loopback. The legacy Fleet bootstrap uses a single token for enrolment and both local writers. Retain its environment name. Omit the local writers only with explicit, separate acknowledgement that remote pipelines independently supply both. The disconnected daemon fixture must verify metrics and log delivery in all three phases.
+The supervised rc.subr import requires the live root-owned daemon and its matching child running from `/`. Preserve the stopped `/data-alloy` tree, copy it to a fresh UUID below `/var/db/alloy` and record the change from a wildcard listener to loopback. The legacy Fleet bootstrap uses a single token for enrolment and both local writers. Keep a separately exported write credential independent for remote pipelines and require any exported collector ID to match the bootstrap. Retain its environment name. Omit the local writers only with explicit, separate acknowledgement that remote pipelines independently supply both. The disconnected daemon fixture must verify metrics and log delivery in all three phases.
 
 Both adapters, migration, package hooks and Move storage respect a root-only ownership marker and maintenance lock. Acquire maintenance, then service, then briefly the config lock. Release the lock before invoking pkg, leaving a durable operation ID that only the matching transition may advance. During handover neither legacy nor plugin automation writes. Never infer ownership from API reachability.
 
@@ -233,7 +233,7 @@ An outage can fill the firewall disk even with sensible retention settings. Qual
 
 Measure CPU, peak RSS, restart interruption, queue growth, cache and package footprint under normal workloads and sustained receiver failure. Record the actual firewall reserve, state quota, memory headroom and acceptable gap/loss window in the cutover plan using those results. Live approval requires measured peaks within those agreed limits. Failure to isolate storage, verify publisher trust or restore a compatible snapshot blocks cutover.
 
-No plugin installation, telemetry arrival, plugin lifecycle or package functionality has yet been proven. These are acceptance gates, not completed results.
+The [qualification log](qualification.md) records the development builds and guest results. A production handover also requires verification of the actual credential mapping, remote writers, service health and state storage on the target.
 
 ## Alternatives considered
 

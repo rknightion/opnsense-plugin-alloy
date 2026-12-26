@@ -268,7 +268,8 @@ function migrateGuest(bool $daemon): void
         $rc = DAEMON_RC;
         $config = str_replace(['https://fleet.example.invalid', 'synthetic-collector',
             'https://metrics.example.invalid', 'https://logs.example.invalid'], [$url, $id, $url, $url], DAEMON_BOOTSTRAP);
-        $environment = "ALLOY_LOCAL_TOKEN=enrol-$id\nSSL_CERT_FILE=$dir/ca.pem\n";
+        $environment = "ALLOY_LOCAL_TOKEN=enrol-$id\nSSL_CERT_FILE=$dir/ca.pem\n"
+            . "GCLOUD_RW_API_KEY=writer-$id\nGCLOUD_FM_COLLECTOR_ID=$id\n";
     }
     $layout = LegacyLayout::parse($rc, $config, $environment);
     $legacyStorage = $daemon ? '/data-alloy' : '/var/db/alloy-test';
@@ -314,12 +315,19 @@ function migrateGuest(bool $daemon): void
             && !str_contains(json_encode($report), "enrol-$id"), 'Preflight mismatch');
         if ($daemon) {
             verifyLab($report['listener'] === '127.0.0.1:12345' && $report['legacy_listener'] === '0.0.0.0:12345'
-                && count($report['removed_writers']) === 2, 'Unexpected daemon migration proposal');
+                && !$report['shared_write_credential'] && count($report['removed_writers']) === 2, 'Unexpected daemon migration proposal');
             echo "Independent remote metrics and log writers verified before handover\n";
         }
         $result = $cli('handover', $report['trust'], $report['confirm_remote_writers'] ?? '');
         verifyLab($result['running'] && $result['owner'] === 'handover', 'Unexpected ownership after migration');
         awaitMetric($dir, "plugin-$id");
+        if ($daemon) {
+            $base = '/var/db/alloy-plugin/private';
+            $generation = Migration::read("$base/active.json")['generation'];
+            $values = Migration::read("$base/$generation/environment.json");
+            verifyLab($values['GCLOUD_RW_API_KEY'] === "writer-$id"
+                && $values['GCLOUD_FM_TOKEN'] === "enrol-$id", 'Write credential changed during import');
+        }
         if ($daemon) {
             $listeners = $host->command(['/usr/bin/sockstat', '-4l', '-P', 'tcp', '-p', '12345']);
             verifyLab(str_contains($listeners, '127.0.0.1:12345') && !preg_match('/(?:\*|0\.0\.0\.0):12345/', $listeners),

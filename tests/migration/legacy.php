@@ -133,6 +133,15 @@ if (realpath($argv[0]) === __FILE__) {
     foreach (['ALLOY_LOCAL_TOKEN', 'GCLOUD_FM_TOKEN', 'GCLOUD_RW_API_KEY'] as $key) {
         insist($render['environment'][$key] === 'synthetic-value', 'lost_required_variable');
     }
+    $split = DAEMON_ENV . "\nGCLOUD_RW_API_KEY=write-only\nGCLOUD_FM_COLLECTOR_ID=synthetic-collector";
+    $import = LegacyLayout::parse(DAEMON_RC, DAEMON_BOOTSTRAP, $split);
+    $actual = \OPNsense\Alloy\Renderer::render($import['model']);
+    insist(!$import['model']['fleet']['share_token'] && $actual['environment']['GCLOUD_RW_API_KEY'] === 'write-only'
+        && $actual['environment']['GCLOUD_FM_TOKEN'] === 'synthetic-value'
+        && $import['env'] === LegacyLayout::environment($split)
+        && !str_contains(json_encode($import['summary']), 'write-only'), 'split_credentials');
+    rejected(fn() => LegacyLayout::parse(DAEMON_RC, DAEMON_BOOTSTRAP, DAEMON_ENV . "\nGCLOUD_FM_COLLECTOR_ID=other"));
+    rejected(fn() => LegacyLayout::parse(DAEMON_RC, DAEMON_BOOTSTRAP, DAEMON_ENV . "\nGCLOUD_RW_API_KEY="));
     rejected(fn() => LegacyLayout::parse(DAEMON_RC . "\nexec other", DAEMON_BOOTSTRAP, DAEMON_ENV));
     rejected(fn() => LegacyLayout::parse(DAEMON_RC, DAEMON_BOOTSTRAP . "\nextra {}", DAEMON_ENV));
     rejected(fn() => LegacyLayout::parse(DAEMON_RC, str_replace('ALLOY_LOCAL_TOKEN', 'WRONG', DAEMON_BOOTSTRAP), DAEMON_ENV));
