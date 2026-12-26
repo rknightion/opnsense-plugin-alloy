@@ -2,7 +2,9 @@
 
 Run `just lab-telemetry` on the isolated guest with the packaged runtime. It starts its own short-lived collector and synthetic Fleet, metrics and log receivers on loopback. It verifies both writers and a successful Fleet fetch, then returns HTTP 503 and checks the failure counter and retained fetch timestamp. The authenticated API check exercises a separate status-only principal.
 
-Run `just check` with PHP 8.5, Node.js and just. The tests exercise Fleet suppression, local pipelines, credential handling, the trust acknowledgement and block additions. The FreeBSD guest checks the CLI inventory and both renderers against the installed release. The foundation checks cover task formatting, configuration syntax and the machine-readable task list. Pull requests also run workflow linting, secret scanning and metadata checks on GitHub-hosted runners.
+Run `just check` with PHP 8.5, Node.js, just, ShellCheck and GNU tar. On macOS and FreeBSD, install GNU tar as `gtar`. The portable checks cover committed whitespace, conflict markers, every tracked XML and JSON file, shell scripts, package hooks, access rules, service defaults and secret updates. They also build the three release archives from synthetic packages, inspect their contents and checksums, and reject a changed package.
+
+The tests exercise Fleet suppression, local pipelines, the trust acknowledgement and block additions. The FreeBSD guest checks the rendered package hooks, CLI inventory and both renderers against the installed release. Pull requests also run secret scanning and metadata checks on GitHub-hosted runners.
 
 ## Required checks
 
@@ -14,9 +16,10 @@ The [qualification log](qualification.md) records the observed results and packa
 
 Use `just verify-runtime /path/to/alloy-freebsd-amd64.zip` to check both upstream
 digests locally. In a **clean disposable FreeBSD 15.1 amd64 guest** with bash,
-just, PHP 8.5, pkg and root certificates, run `just package-runtime` as root.
-Run `just package-plugin` to build the matching OPNsense service package. Pass the archive path to the runtime task to build offline. Build a throwaway upgrade using
-`just package-next-runtime` with the same source. Then run `just native-test`. This
+just, PHP 8.5, pkg and root certificates, run `just package-runtimes` as root.
+It downloads one archive and verifies it for both builds. For an offline test,
+pass the same local archive path to `just package-runtime` and `just package-next-runtime`.
+Run `just package-plugin` to build the matching OPNsense service package. Then run `just native-test`. This
 installs the package, checks file ownership and version, tests successful and
 failed validation, queries the embedded UI through a loopback socket and removes the package.
 The VM job upgrades the runtime to the next revision after the one in

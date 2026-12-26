@@ -326,6 +326,8 @@ Proof: copy the recognised legacy layout with synthetic secrets and distinct lab
 
 ### 7. Distribution and handover
 
+Both FreeBSD runtime builds verify the same upstream archive. Package creation checks the rendered hooks before invoking pkg. The portable release test uses a disposable key and synthetic packages to check the archive contents and checksums.
+
 Use the [publishing guide](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md) to build a candidate, qualify it
 on the target OPNsense track, then authorise the exact archive for publication.
 FreeBSD CI checks the catalogue with a disposable key and rejects an unrelated

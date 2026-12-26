@@ -59,12 +59,14 @@ Use a clean checkout of the reviewed commit on FreeBSD 15.1 amd64, with PHP
 8.5, its filter and ctype extensions, pkg, OpenSSL, git, bash and just. Both
 packages record the source commit in `alloy_source_commit`. For a verified
 source archive without Git metadata, export its full 40-character commit as
-`GITHUB_SHA`. Keep it set through building, bundling and signing.
+`GITHUB_SHA`. Keep it set through building, bundling and signing. Put the pinned
+upstream archive outside the checkout and pass its path to both runtime builds.
 
 ```sh
-just package-runtime
+archive=/path/to/alloy-freebsd-amd64.zip
+just package-runtime "$archive"
 just package-plugin
-just package-next-runtime
+just package-next-runtime "$archive"
 just native-test
 just catalogue-test
 just release-bundle

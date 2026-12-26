@@ -29,12 +29,20 @@ function verifyFile(string $file, string $sha256): void
     }
 }
 
+function fetchRuntime(string $archive, array $release): void
+{
+    if ($archive === '' || file_exists($archive) || is_link($archive)) {
+        throw new InvalidArgumentException('Supply an unused download path');
+    }
+    $url = "https://github.com/grafana/alloy/releases/download/v{$release['version']}/alloy-freebsd-amd64.zip";
+    command(['/usr/bin/fetch', '-T', '120', '-o', $archive, $url]);
+}
+
 function stageRuntime(string $stage, string $archive, array $release): void
 {
     if ($archive === '') {
         $archive = "$stage/alloy.zip";
-        $url = "https://github.com/grafana/alloy/releases/download/v{$release['version']}/alloy-freebsd-amd64.zip";
-        command(['/usr/bin/fetch', '-T', '120', '-o', $archive, $url]);
+        fetchRuntime($archive, $release);
     }
     verifyFile($archive, $release['archive_sha256']);
     $licence = ROOT . '/packaging/alloy-runtime/LICENSE';
@@ -140,6 +148,7 @@ function buildPackage(string $stage, array $manifest, array $release, array $hoo
         ]);
         file_put_contents("$stage/+$script", "export PKG_NAME='$name' ALLOY_PACKAGE_VERSION='$version'\n"
             . "export ALLOY_SCHEMA_MIN='{$release['schema_min']}' ALLOY_SCHEMA_MAX='{$release['schema_max']}'\n" . $body);
+        command(['/bin/sh', '-n', "$stage/+$script"]);
     }
     $plist = [];
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$stage/usr", FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -160,11 +169,15 @@ function main(array $args): void
 {
     $release = readManifest(ROOT . '/packaging/upstream.json');
     $mode = $args[1] ?? '';
-    if (!in_array($mode, ['runtime', 'plugin', 'verify'], true)) {
-        throw new InvalidArgumentException('Use runtime [archive], plugin or verify archive');
+    if (!in_array($mode, ['runtime', 'plugin', 'verify', 'fetch'], true)) {
+        throw new InvalidArgumentException('Use runtime [archive], plugin, fetch destination or verify archive');
     }
     if ($mode !== 'verify' && (PHP_OS !== 'FreeBSD' || !str_starts_with(php_uname('r'), '15.1-') || php_uname('m') !== 'amd64')) {
         throw new RuntimeException('Build on FreeBSD 15.1 amd64');
+    }
+    if ($mode === 'fetch') {
+        fetchRuntime($args[2] ?? '', $release);
+        return;
     }
     $override = getenv('PKG_REVISION');
     $versions = $mode === 'verify' ? [] : packageVersions($override === false || $override === '' ? null : $override);
