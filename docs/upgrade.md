@@ -103,7 +103,7 @@ work=$(mktemp -d /root/alloy-upgrade.XXXXXX)
     fetch "$release/manifest.json"
     digest='<manifest-sha256>'
     test "$(sha256 -q manifest.json)" = "$digest"
-    sha256 alloy-runtime-1.23.0_5.pkg os-alloy-1.0.0_5.pkg
+    sha256 alloy-runtime-*.pkg os-alloy-*.pkg
     echo "Staged in $work/target/All"
 )
 ```
@@ -193,7 +193,7 @@ Check the maintenance record privately, even if the WebGUI is unavailable.
 ```sh
 php -r '
 $m = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
-printf("%s %s %s\n", $m["phase"], $m["id"], $m["backup"]);
+printf("%s %s %s started=%d\n", $m["phase"], $m["id"], $m["backup"], count($m["started"] ?? []));
 ' /var/db/alloy-plugin/private/maintenance.json
 ```
 
@@ -201,7 +201,9 @@ If the marker is absent, [check the result](#check-the-result) first.
 Successful reconciliation removes it. If the marker exists, confirm the ID
 matches the final directory name under
 `/var/db/alloy-plugin/private/recovery/`. If the phase is `upgrading` or
-`restoring`, establish whether the work is still in progress. If you need
+`restoring`, establish whether the work is still in progress. If the first
+backup failed with `upgrading` and `started=0`, follow
+[Release an unstarted upgrade](#release-an-unstarted-upgrade). If you need
 rollback and the record or matching snapshot is missing, preserve the files and use your
 [independent stopped backup](operations.md#restoring-a-stopped-collector-backup).
 
@@ -229,6 +231,32 @@ against the old versions and confirm delivery where applicable. If recovery
 refuses a damaged snapshot or a different operation ID, preserve the marker,
 receipt and recovery directory. Never delete a maintenance marker to force
 a restart.
+
+### Release an unstarted upgrade
+
+Use this only when the first package hook failed before authorising either
+replacement. A retry cannot use the incomplete backup. Wait for `pkg` to exit.
+Keep the original maintenance record and recovery files. Check the installed
+versions against your baseline, then stop Alloy with `service alloy stop` if
+necessary. Do not interrupt an active package transaction.
+
+Run the following as root with the verified ID from the maintenance record.
+The installed helper supports this command from `os-alloy 1.0.0_5`. If the
+previous version is still installed, use `recover.php` from the verified
+revision 5 [release archive](migration.md#stage-and-inspect) in place of the
+installed helper.
+
+```sh
+php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php abort-backup VERIFIED_ID
+```
+
+The helper checks the operation, locks, processes, installed versions and
+package checksums. It refuses if replacement may have started. Success
+removes the maintenance marker and that plan’s staged files. Alloy stays
+stopped. Its queue, saved settings and partial backup remain in place.
+Correct the original failure, such as insufficient space, and restart Alloy
+if it was running. Confirm delivery before preparing a fresh upgrade plan.
+On refusal, preserve the records and follow the recovery procedure above.
 
 ## Before changing OPNsense series
 

@@ -443,6 +443,40 @@ function backup(string $dir, array $marker): void
     record("$dir/snapshot.json", $snapshot);
 }
 
+/** An interrupted first pre-hook never gave pkg permission to replace a file. */
+function abortBackup(array $marker): void
+{
+    $maintenance = exclusive('maintenance');
+    $service = exclusive('service');
+    requireRecovery(readRecord(MAINTENANCE) === $marker, 'Maintenance ownership changed');
+    requireRecovery($marker['phase'] === 'upgrading'
+        && !array_intersect(['started', 'finished', 'scheduled'], array_keys($marker)),
+        'Package replacement may have started');
+    execute([PGREP, '-x', 'pkg|pkg-static'], 1);
+    execute([PGREP, '-f', '^daemon: os-alloy-'], 1);
+    execute([PGREP, '-x', 'alloy'], 1);
+    $versions = installedPair();
+    $id = $marker['id'];
+    $plan = $marker['plan'];
+    requireRecovery(!$plan || ($plan['id'] === $id && $plan['previous'] === $versions), 'Installed versions changed');
+    foreach ($versions as $name => $version) {
+        requireRecovery(execute([PKG, 'query', '%n %v %q', $name]) === "$name $version FreeBSD:15:amd64",
+            'Installed package mismatch');
+        execute([PKG, 'check', '-s', $name]);
+    }
+    // A crash can also precede consumption of this specific plan. Never
+    // remove unrelated staging, a recovery directory or the current queue.
+    if ($plan && file_exists(PENDING)) {
+        requireRecovery(readRecord(PENDING) === $plan, 'Pending plan changed');
+        unlink(PENDING);
+    }
+    if ($plan) {
+        removePlanFiles($id);
+    }
+    unlink(MAINTENANCE);
+    echo "Released unstarted upgrade. Collector remains stopped. Create a new plan before retrying.\n";
+}
+
 function restoreState(string $dir, string $state, string $id): void
 {
     $parent = dirname($state);
@@ -522,7 +556,7 @@ try {
         retain($action === 'retain' ? $argument : null);
         exit(0);
     }
-    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $argument) === 1, 'Use retain-current, retain DIR, plan DIR, cancel-plan ID, backup ID or restore ID');
+    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $argument) === 1, 'Use retain-current, retain DIR, plan DIR, cancel-plan ID, abort-backup ID, backup ID or restore ID');
     if ($action === 'retain-current') {
         retain(null, $argument);
         exit(0);
@@ -549,6 +583,7 @@ try {
     execute([PGREP, '-x', 'alloy'], 1);
     match ($action) {
         'backup' => backup($dir, $marker),
+        'abort-backup' => abortBackup($marker),
         'restore' => restore($dir, $marker),
         default => throw new RuntimeException('Unsupported operation'),
     };

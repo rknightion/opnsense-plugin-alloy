@@ -108,11 +108,13 @@ pkg -R "$repos" rquery -U -r Alloy '%n %v' | sort
 ```
 
 Check the update output for signature or download errors even if `pkg` exits
-successfully. For this release the query must print exactly these two lines.
+successfully. Match both versions to the published release you selected.
+For example, [v1.0.0_4](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_4)
+has these two entries.
 
 ```text
-alloy-runtime 1.23.0_5
-os-alloy 1.0.0_5
+alloy-runtime 1.23.0_4
+os-alloy 1.0.0_4
 ```
 
 If you see a trust error, check the URL and fingerprint against the verified
