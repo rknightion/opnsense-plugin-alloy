@@ -18,7 +18,22 @@ function checkForm(bool $condition, string $message): void
 
 $view = file_get_contents("$app/views/OPNsense/Alloy/index.volt");
 $menu = simplexml_load_file("$app/models/OPNsense/Alloy/Menu/Menu.xml");
-checkForm((string)$menu->Services->Alloy['url'] === '/ui/alloy', 'Missing service navigation');
+$items = $menu->Services->Alloy;
+checkForm((string)$items->Settings['url'] === '/ui/alloy'
+    && (string)$items->Status['url'] === '/ui/alloy/status'
+    && (string)$items->LogFile['url'] === '/ui/diagnostics/log/core/alloy', 'Missing Alloy service navigation');
+$acl = simplexml_load_file("$app/models/OPNsense/Alloy/ACL/ACL.xml");
+$widget = simplexml_load_file("$app/../../www/js/widgets/Metadata/Alloy.xml")->alloy;
+$patterns = (array)$acl->{'page-status-alloy'}->patterns->pattern;
+sort($patterns);
+checkForm((string)$acl->{'page-status-alloy'}->authority === 'limited'
+    && $patterns === ['api/alloy/service/status', 'ui/alloy/status'], 'Unexpected read-only permissions');
+checkForm((string)$widget->link === (string)$items->Status['url']
+    && (array)$widget->endpoints->endpoint === ['/api/alloy/service/status']
+    && is_file("$app/../../www/js/widgets/" . $widget->filename), 'Widget must use the read-only endpoint and link');
+foreach ($acl->xpath('//pattern') as $pattern) {
+    checkForm(preg_match('~^(ui|api)/alloy(/|$)~D', (string)$pattern) === 1, 'Alloy cannot grant access to diagnostic logs');
+}
 $defaults = Renderer::defaults();
 $seen = [];
 foreach (['general', 'fleet', 'metrics', 'logs', 'advanced'] as $section) {

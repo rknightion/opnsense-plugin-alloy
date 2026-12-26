@@ -194,6 +194,9 @@ function applyLab(string $revision, $server, string $run, array &$seen, bool $de
             if ($result === 'succeeded' && (!$delivery || isset($seen['metrics'], $seen['logs'], $seen['scrape']))) {
                 verifyLab($status['ready'] && $status['process'] === 'running' && $status['active_revision'] === $revision
                     && $status['saved_revision'] === $revision && !$status['recovery'], 'Wrong active generation or process');
+                verifyLab($status['mode'] === 'local' && $status['fleet'] === 'not-applicable'
+                    && $status['metrics_sent'] > 0 && $status['logs_sent'] > 0,
+                    'Missing local writer counters from the managed child');
                 return;
             }
         }

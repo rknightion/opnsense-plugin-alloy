@@ -31,7 +31,19 @@ Before applying an older mutual TLS configuration, add the probe identity. For s
 
 ## Service
 
-`GET /api/alloy/service/status` reports saved and active revisions, process state, readiness, component health, restore or maintenance state and the last rejected revision. Fleet and delivery remain unknown without independent evidence.
+`GET /api/alloy/service/status` reports saved and active revisions, process state, readiness, component health, restore or maintenance state and the last rejected revision. The status privilege also grants the read-only page at `/ui/alloy/status`. The dashboard widget uses the same GET. The page and widget require no settings access.
+
+| Status field | Meaning |
+| --- | --- |
+| `mode`, `live_debugging` | Configuration of the selected generation, independent of unsaved edits |
+| `fleet` | `not-applicable` in Local mode, otherwise `loaded`, `failed` or `unknown` |
+| `last_load`, `load_failures` | Last successful fetch in Unix seconds and cumulative failures |
+| `in_sync` | Comparison of the active and received configuration hashes when both are available and unambiguous |
+| `metrics_pending`, `metrics_failed`, `metrics_sent` | Pending samples, failed samples and attempted sends including retries |
+| `logs_sent`, `logs_dropped` | Entries sent and dropped |
+| `delivery` | `loss-reported` for observed failures or drops, `activity` for observed sends and `unknown` without evidence |
+
+Missing numbers and unknown synchronisation are null. The plugin reads up to 2 MiB of plain metrics from the managed listener. It returns only aggregate values. Series, labels, hashes and credentials stay off the API. Cumulative counters can reset on restart. A cached load can succeed while Fleet is unreachable. Check receipt at the destination separately.
 
 POST `apply`, `start`, `restart`, `stop`, `recover` or `moveStorage` under `/api/alloy/service/` with `expected_revision` and a fresh UUID `request_id`. Move also needs a `target` path. An accepted job returns HTTP 202 with `operation_id`. Poll status with the `request_id` query parameter. If configd cannot accept a request, retry it with the same ID and arguments. An identical retry resubmits only an unclaimed job. Once a worker claims it, retries return the existing operation. Reusing the ID for another action is a conflict.
 

@@ -1,7 +1,9 @@
 <menu>
     <Services>
-        <Alloy VisibleName="Grafana Alloy" url="/ui/alloy" cssClass="fa fa-line-chart fa-fw">
-            <item url="/ui/alloy/*" visibility="hidden"/>
+        <Alloy VisibleName="Grafana Alloy" cssClass="fa fa-line-chart fa-fw">
+            <Settings order="10" url="/ui/alloy"/>
+            <Status order="20" url="/ui/alloy/status"/>
+            <LogFile order="100" VisibleName="Log File" url="/ui/diagnostics/log/core/alloy"/>
         </Alloy>
     </Services>
 </menu>

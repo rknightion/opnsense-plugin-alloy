@@ -1,0 +1,19 @@
+<metadata>
+    <alloy>
+        <filename>Alloy.js</filename>
+        <link>/ui/alloy/status</link>
+        <endpoints>
+            <endpoint>/api/alloy/service/status</endpoint>
+        </endpoints>
+        <translations>
+            <title>Grafana Alloy</title>
+            <process>Process</process>
+            <ready>Ready</ready>
+            <health>Component health</health>
+            <mode>Mode</mode>
+            <fleet>Last Fleet load</fleet>
+            <delivery>Delivery counters</delivery>
+            <revisions>Configuration</revisions>
+        </translations>
+    </alloy>
+</metadata>

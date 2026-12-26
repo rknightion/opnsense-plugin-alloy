@@ -11,10 +11,14 @@ bootstrap files from [GitHub Releases](https://github.com/rknightion/opnsense-pl
 Use the [migration guide](docs/migration.md) if Alloy is already running outside
 pkg.
 
-Open **Services → Grafana Alloy** as a full administrator. Choose Fleet Management
+Open **Services → Grafana Alloy → Settings** as a full administrator. Choose Fleet Management
 or Local, then set the stability level and live debugging under General.
 Use Preview and Validate before saving. Save leaves the active collector alone.
 Apply activates the saved revision. Check readiness and delivery separately.
+
+Use [Status](docs/operations.md#monitor-alloy) or the dashboard widget for Fleet
+fetches, queued samples and writer failures. Administrators can open the native
+Alloy log from the same menu.
 
 The renderer supports both modes. To test it against a local Alloy 1.23.0
 binary, run `ALLOY_BIN=/path/to/alloy just check` with PHP 8.5.

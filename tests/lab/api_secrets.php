@@ -30,7 +30,8 @@ function fixtureAccounts(array &$accounts): void
 {
     Config::locked(function () use (&$accounts) {
         $users = new User();
-        foreach (['admin' => 'page-all', 'reader' => 'page-all,user-config-readonly'] as $role => $privileges) {
+        foreach (['admin' => 'page-all', 'reader' => 'page-all,user-config-readonly',
+            'status' => 'page-status-alloy'] as $role => $privileges) {
             $name = 'alloytest' . bin2hex(random_bytes(8));
             verifyApi(!$users->getUserByName($name), 'Fixture name collision');
             $user = $users->user->add();
@@ -115,6 +116,15 @@ function withFixtureAccounts(array $argv, callable $exercise): mixed
                 $ca = stream_get_meta_data($temp)['uri'];
             }
             fixtureAccounts($accounts);
+            if ($exercise === 'exerciseSecrets') {
+                $reader = $accounts['status'];
+                $call = fixtureTransport($host, $port, $ca, $accounts['admin'], $reader, [$reader['key'], $reader['secret']]);
+                $status = $call('status', null, 200, true);
+                verifyApi(isset($status['process'], $status['fleet'], $status['delivery'])
+                    && !isset($status['alloy']), 'Status-only role received the wrong payload');
+                $call('get', null, 403, true);
+                echo "Status-only principal read diagnostics and was denied settings\n";
+            }
             return $exercise($host, $port, $ca, $accounts['admin'], $accounts['reader']);
         } finally {
             if (is_resource($temp)) {
