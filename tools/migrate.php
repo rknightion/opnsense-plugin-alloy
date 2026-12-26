@@ -460,7 +460,8 @@ final class Migration
     public function acquireGuard()
     {
         // Use the immutable receipt so rejected approvals create no file.
-        $guard = fopen("$this->work/release.json", 'r+');
+        // Close on exec so a service launched during handover or rollback cannot retain the lock.
+        $guard = fopen("$this->work/release.json", 'r+e');
         insist(flock($guard, LOCK_EX | LOCK_NB), 'concurrent_handover');
         return $guard;
     }
