@@ -1,0 +1,4 @@
+set -eu
+if [ "${PKG_UPGRADE:-}" != true ]; then
+    exec /usr/local/bin/php /usr/local/opnsense/scripts/OPNsense/Alloy/control.php pre-deinstall
+fi

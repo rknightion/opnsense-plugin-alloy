@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: BSD-2-Clause
+
 declare(strict_types=1);
 
 // Run on a disposable FreeBSD builder. The archive can also be checked offline.
@@ -46,6 +48,73 @@ function stageRuntime(string $stage, string $archive, array $release): void
     printf("Verified Alloy %s (%d bytes)\n", $release['version'], filesize($bin));
 }
 
+function stagePlugin(string $stage, string $suffix, array $release): void
+{
+    $manifest = readManifest(ROOT . '/packaging/os-alloy/manifest.json');
+    $manifest['deps']['alloy-runtime'] = [
+        'version' => $release['version'],
+        'origin' => readManifest(ROOT . '/packaging/alloy-runtime/manifest.json')['origin'],
+    ];
+    $release['runtime_version'] = $release['version'];
+    $release['version'] = $manifest['version'] . $suffix;
+    $source = ROOT . '/src';
+    $prefix = "$stage/usr/local";
+    $files = [
+        'opnsense/scripts/OPNsense/Alloy/recover.php' => ROOT . '/tools/recover.php',
+        'share/licenses/os-alloy/LICENSE' => ROOT . '/LICENSE',
+    ];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS)) as $file) {
+        $relative = substr($file->getPathname(), strlen($source) + 1);
+        if (!$file->isFile() || $file->isLink() || !preg_match('~^(etc|opnsense)/[a-zA-Z0-9_./-]+$~D', $relative)
+            || str_contains($relative, '/.') || isset($files[$relative])) {
+            throw new RuntimeException("Unexpected plugin source: $relative");
+        }
+        $files[$relative] = $file->getPathname();
+    }
+    foreach (['etc/rc.d/alloy', 'opnsense/scripts/OPNsense/Alloy/control.php',
+        'opnsense/mvc/app/models/OPNsense/Alloy/Alloy.xml'] as $required) {
+        if (!isset($files[$required])) {
+            throw new RuntimeException("Missing plugin source: $required");
+        }
+    }
+    ksort($files);
+    $digest = hash_init('sha256');
+    foreach ($files as $relative => $sourceFile) {
+        $dest = "$prefix/$relative";
+        if (!is_dir(dirname($dest))) {
+            mkdir(dirname($dest), 0755, true);
+        }
+        copy($sourceFile, $dest);
+        $executable = preg_match('~^(etc/rc\.|opnsense/scripts/)~', $relative);
+        chmod($dest, $executable ? 0755 : 0644);
+        hash_update($digest, $relative . "\0" . hash_file('sha256', $dest));
+    }
+    $hash = hash_final($digest);
+    $info = [
+        'product_abi' => '26.7',
+        'product_arch' => 'amd64',
+        'product_conflicts' => 'os-alloy-devel',
+        'product_email' => $manifest['maintainer'],
+        'product_fingerprint' => "$hash:source",
+        'product_hash' => $hash,
+        'product_id' => $manifest['name'],
+        'product_name' => 'alloy',
+        'product_tier' => '4',
+        'product_tree' => 'source',
+        'product_version' => $release['version'],
+        'product_website' => $manifest['www'],
+    ];
+    $manifest['annotations'] = $info;
+    mkdir("$prefix/opnsense/version", 0755, true);
+    file_put_contents("$prefix/opnsense/version/alloy", json_encode($info, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+    buildPackage($stage, $manifest, $release, [
+        'PRE_INSTALL' => '+PRE_INSTALL.pre',
+        'POST_INSTALL' => '+POST_INSTALL.post',
+        'PRE_DEINSTALL' => '+PRE_DEINSTALL.pre',
+        'POST_DEINSTALL' => '+POST_DEINSTALL.post',
+    ]);
+}
+
 function buildPackage(string $stage, array $manifest, array $release, array $hooks): void
 {
     $name = $manifest['name'];
@@ -62,7 +131,11 @@ function buildPackage(string $stage, array $manifest, array $release, array $hoo
     file_put_contents("$share/upstream.json", json_encode($release, JSON_THROW_ON_ERROR) . "\n");
     file_put_contents("$stage/+MANIFEST", json_encode($manifest, JSON_THROW_ON_ERROR));
     foreach ($hooks as $script => $source) {
-        file_put_contents("$stage/+$script", "export ALLOY_PACKAGE_VERSION='$version'\n" . file_get_contents("$meta/$source"));
+        $body = strtr(file_get_contents("$meta/$source"), [
+            '%%BINARY_SHA256%%' => $release['binary_sha256'],
+            '%%RUNTIME_VERSION%%' => $release['runtime_version'] ?? $version,
+        ]);
+        file_put_contents("$stage/+$script", "export PKG_NAME='$name' ALLOY_PACKAGE_VERSION='$version'\n" . $body);
     }
     $plist = [];
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$stage/usr", FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -83,8 +156,8 @@ function main(array $args): void
 {
     $release = readManifest(ROOT . '/packaging/upstream.json');
     $mode = $args[1] ?? '';
-    if (!in_array($mode, ['runtime', 'verify'], true)) {
-        throw new InvalidArgumentException('Use runtime [archive] or verify archive');
+    if (!in_array($mode, ['runtime', 'plugin', 'verify'], true)) {
+        throw new InvalidArgumentException('Use runtime [archive], plugin or verify archive');
     }
     if ($mode !== 'verify' && (PHP_OS !== 'FreeBSD' || !str_starts_with(php_uname('r'), '15.1-') || php_uname('m') !== 'amd64')) {
         throw new RuntimeException('Build on FreeBSD 15.1 amd64');
@@ -97,11 +170,17 @@ function main(array $args): void
     $stage = sys_get_temp_dir() . '/alloy-stage-' . bin2hex(random_bytes(12));
     mkdir($stage, 0700);
     try {
+        $suffix = $revision === '0' ? '' : "_$revision";
+        if ($mode === 'plugin') {
+            $release['version'] .= $suffix;
+            stagePlugin($stage, $suffix, $release);
+            return;
+        }
         stageRuntime($stage, $args[2] ?? '', $release);
         if ($mode === 'verify') {
             return;
         }
-        $release['version'] .= $revision === '0' ? '' : "_$revision";
+        $release['version'] .= $suffix;
         buildPackage($stage, readManifest(ROOT . '/packaging/alloy-runtime/manifest.json'), $release, [
             'PRE_INSTALL' => '+PRE_UPGRADE',
             'POST_INSTALL' => '+POST_UPGRADE',

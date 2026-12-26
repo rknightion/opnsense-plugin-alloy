@@ -1,0 +1,34 @@
+set -eu
+if [ "$(/usr/local/sbin/opnsense-version -a)" != 26.7 ] ||
+    ! /usr/local/bin/php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 && extension_loaded("pcntl") ? 0 : 1);'; then
+    echo "Requires OPNsense 26.7 with PHP 8.5 and pcntl" >&2
+    exit 1
+fi
+if [ "${PKG_UPGRADE:-}" = true ]; then
+    exec /usr/local/bin/php /usr/local/opnsense/scripts/OPNsense/Alloy/control.php pre-upgrade
+fi
+
+for file in /usr/local/etc/rc.d/alloy /usr/local/etc/inc/plugins.inc.d/alloy.inc /usr/local/etc/rc.syshook.d/start/50-alloy; do
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        echo "An Alloy service is already present" >&2
+        exit 1
+    fi
+done
+if pgrep -x alloy >/dev/null; then
+    echo "Stop and reserve the unmanaged Alloy installation first" >&2
+    exit 1
+fi
+# shellcheck disable=SC2016 # The PHP interpreter expands its own variables.
+if [ "$(sha256 -q /usr/local/bin/alloy)" != '%%BINARY_SHA256%%' ] ||
+    ! /usr/local/bin/php -r '$r = json_decode(file_get_contents("/usr/local/share/alloy-runtime/upstream.json"), true); exit(($r["version"] ?? null) === "%%RUNTIME_VERSION%%" ? 0 : 1);'; then
+    echo "Incompatible Alloy runtime" >&2
+    exit 1
+fi
+
+pw groupshow alloy >/dev/null 2>&1 || pw groupadd alloy
+pw usershow alloy >/dev/null 2>&1 || pw useradd alloy -g alloy -d /nonexistent -s /usr/sbin/nologin -w no
+if [ "$(id -u alloy)" = 0 ] || [ "$(id -Gn alloy)" != alloy ] ||
+    [ "$(pw usershow alloy | awk -F: '{print $(NF-1) ":" $NF}')" != /nonexistent:/usr/sbin/nologin ]; then
+    echo "Existing Alloy account is incompatible" >&2
+    exit 1
+fi

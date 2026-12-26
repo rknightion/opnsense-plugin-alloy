@@ -1,0 +1,6 @@
+set -eu
+/usr/local/etc/rc.d/configd restart
+if [ "${PKG_UPGRADE:-}" = true ]; then
+    exec /usr/local/bin/php /usr/local/opnsense/scripts/OPNsense/Alloy/control.php post-upgrade
+fi
+exec /usr/local/bin/php /usr/local/opnsense/scripts/OPNsense/Alloy/control.php install

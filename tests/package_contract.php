@@ -1,5 +1,7 @@
 <?php
 
+// SPDX-License-Identifier: BSD-2-Clause
+
 declare(strict_types=1);
 
 chdir(__DIR__ . '/..');
@@ -83,6 +85,10 @@ function exercise(string $binary): void
 }
 
 $release = metadata('upstream');
+$plugin = metadata('os-alloy/manifest');
+expect($plugin['origin'] === 'opnsense/os-alloy' && $plugin['licenses'] === ['BSD2CLAUSE'], 'Plugin metadata drift');
+expect(version_compare($release['schema_min'], '1.0.0', '<=') && version_compare($release['schema_max'], '1.0.0', '>='),
+    'Initial model schema incompatible with release');
 $runtime = metadata('alloy-runtime/manifest');
 expect($release['abi'] === 'FreeBSD:15:amd64', 'Wrong target ABI');
 expect(preg_match('/^\d+\.\d+\.\d+$/D', $release['version']) === 1, 'Require a stable upstream release');
@@ -110,6 +116,27 @@ $upgrade = $version . "_$revision";
 $archive = "dist/alloy-runtime-$version.pkg";
 $next = "dist/alloy-runtime-$upgrade.pkg";
 expect(is_file($archive) && is_file($next), 'Build both the original and revisioned packages first');
+$pluginArchive = "dist/os-alloy-{$plugin['version']}.pkg";
+$manifest = json_decode(run(['/usr/bin/tar', '-xOf', $pluginArchive, '+MANIFEST']), true, flags: JSON_THROW_ON_ERROR);
+expect($manifest['annotations']['product_tier'] === '4'
+    && $manifest['deps']['alloy-runtime']['version'] === $version, 'Wrong plugin tier or runtime dependency');
+foreach (['pre-install', 'post-install', 'pre-deinstall', 'post-deinstall'] as $hook) {
+    expect(!empty($manifest['scripts'][$hook]), "Missing plugin hook: $hook");
+}
+$expected = [
+    '/usr/local/opnsense/version/alloy',
+    '/usr/local/share/os-alloy/upstream.json',
+    '/usr/local/share/licenses/os-alloy/LICENSE',
+    '/usr/local/opnsense/scripts/OPNsense/Alloy/recover.php',
+];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator('src', FilesystemIterator::SKIP_DOTS)) as $entry) {
+    $expected[] = '/usr/local/' . substr($entry->getPathname(), 4);
+}
+$files = array_keys($manifest['files']);
+sort($expected);
+sort($files);
+expect($files === $expected && in_array('/usr/local/etc/rc.d/alloy', $files, true) && !in_array($binary, $files, true),
+    'Unexpected plugin payload');
 run([$pkg, 'info', '-e', 'alloy-runtime'], 1);
 expect(!file_exists($binary) && !file_exists('/usr/local/etc/rc.d/alloy'), 'Existing Alloy installation');
 run([$pkg, 'add', $archive]);
