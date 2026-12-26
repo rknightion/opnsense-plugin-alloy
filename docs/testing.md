@@ -1,6 +1,6 @@
 # Testing the plugin
 
-Run `just check` with PHP 8.5 and just. The tests exercise Fleet suppression, local pipelines, credential handling, the trust acknowledgement and block additions. The FreeBSD guest checks the CLI inventory and both renderers against the installed release. The foundation checks cover task formatting, configuration syntax and the machine-readable task list. Pull requests also run workflow linting, secret scanning and metadata checks on GitHub-hosted runners.
+Run `just check` with PHP 8.5, Node.js and just. The tests exercise Fleet suppression, local pipelines, credential handling, the trust acknowledgement and block additions. The FreeBSD guest checks the CLI inventory and both renderers against the installed release. The foundation checks cover task formatting, configuration syntax and the machine-readable task list. Pull requests also run workflow linting, secret scanning and metadata checks on GitHub-hosted runners.
 
 ## Required checks
 
@@ -24,3 +24,11 @@ Use a disposable OPNsense 26.7 guest with FreeBSD 15 amd64. Record the exact fir
 Before release, demonstrate fresh installation, UI and API parity, collector enrolment, metrics and log delivery, bad settings rejection, restart recovery, upgrade, reboot, restore and removal. Rehearse importing and rolling back an unmanaged installation with synthetic inputs. Include cold Fleet startup with a warm cache and an unavailable server. The [design](design.md) defines the failure cases and limits.
 
 Use the [offline appliance acceptance procedure](operations.md) to exercise configuration, delivery and journal recovery. Passing CI alone does not qualify a release.
+
+## Settings page
+
+On the disposable guest, run `just lab-page > /tmp/alloy-ui.html` and transfer only the resulting synthetic page to your development machine. For a portable form check pass the matching core tree's `src/opnsense` directory to `just lab-page`. Open the result in a browser. Require the passed result and record whether the form was native Volt or portable XML. This first exercise substitutes API responses.
+
+To check a real save, stop Alloy after the isolated acceptance exercise. Use the native page and the same commit in the guest. Run `just lab-browser /path/to/chrome /path/to/alloy-ui.html /path/to/transport`. The executable transport accepts one argument and must run `php -d allow_url_fopen=1 tests/lab/browser.php --disposable-guest "$1"` in the guest checkout. Pass the argument literally. Return the guest's JSON stdout and exit status. Keep all NICs disconnected and use a hypervisor guest channel. Do not log the request or response.
+
+The browser changes stability and live debugging, then checks the new revision and masked fields. A temporary guest account calls the authenticated WebGUI API over verified loopback HTTPS. The test restores the original synthetic settings and removes temporary accounts. This tests the form, validation, save and readback. It does not test the interactive WebGUI sign-in flow.

@@ -293,6 +293,8 @@ Proof: actual configd-to-renderer-to-validator-to-service behaviour, rejection w
 
 ### 5. Native UI and API parity
 
+Implemented with native forms, an offline browser exercise and a disposable guest HTTPS transport for checking a real saved edit and readback.
+
 Add `src/opnsense/mvc/app/controllers/OPNsense/Alloy/IndexController.php` and adjacent `forms/general.xml`, `forms/fleet.xml`, `forms/metrics.xml`, `forms/logs.xml` and `forms/advanced.xml`. Add `src/opnsense/mvc/app/models/OPNsense/Alloy/Menu/Menu.xml`, `src/opnsense/mvc/app/views/OPNsense/Alloy/index.volt` and `src/opnsense/www/js/alloy.js`. Extend the ACL. Reuse native form helpers and the catalogue. Keep stability and debugging visible and disable local pipeline controls in Fleet mode.
 
 Proof: real OPNsense browser/API sessions configure both modes; synthetic credentials stay masked; stopped-service settings work; compare the same mode, block keys and non-secret generated fields after projecting the runtime output through the redaction rules. Separately assert that credentials and fragment bodies are absent. Capture public-safe screenshots from the disposable VM, with no credentials or private infrastructure visible.

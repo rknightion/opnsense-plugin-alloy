@@ -1,9 +1,14 @@
 # Grafana Alloy for OPNsense
 
 This independent plugin is in development for OPNsense 26.7 on FreeBSD 15 amd64.
-It aims to manage Grafana Alloy through pkg, the OPNsense settings page and its API.
+It manages Grafana Alloy through pkg, the OPNsense settings page and its API.
 Fleet Management owns the pipelines in Fleet mode. Local mode provides guided
 Prometheus and Loki settings with per-block customisation.
+
+Open **Services → Grafana Alloy** as a full administrator. Choose Fleet Management
+or Local, then set the stability level and live debugging under General.
+Use Preview and Validate before saving. Save leaves the active collector alone.
+Apply activates the saved revision. Check readiness and delivery separately.
 
 The renderer supports both modes. To test it against a local Alloy 1.23.0
 binary, run `ALLOY_BIN=/path/to/alloy just check` with PHP 8.5.

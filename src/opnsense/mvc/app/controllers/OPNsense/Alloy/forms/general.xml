@@ -118,6 +118,13 @@
         <help>Selecting a CA requires clients to present a trusted certificate.</help>
     </field>
     <field>
+        <id>general.probe_cert_ref</id>
+        <label>Readiness client certificate</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+        <help>For mutual TLS, choose a separate client certificate and key signed by the selected client CA.</help>
+    </field>
+    <field>
         <id>general.pprof</id>
         <label>Profiling endpoints</label>
         <type>checkbox</type>

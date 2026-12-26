@@ -295,6 +295,7 @@ $(function () {
             'general.log_level': ['error', 'warn', 'info', 'debug'],
             'general.log_format': ['logfmt', 'json'],
             'general.cert_ref': {'': 'No TLS', ...data.certificates},
+            'general.probe_cert_ref': {'': 'No client certificate', ...data.certificates},
             'general.ca_ref': {'': 'No client authentication', ...data.authorities},
             'fleet.ca_ref': {'': 'System trust store', ...data.authorities}
         };
