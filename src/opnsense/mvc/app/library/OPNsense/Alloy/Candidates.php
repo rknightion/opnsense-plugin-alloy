@@ -1,0 +1,242 @@
+<?php
+
+// SPDX-License-Identifier: BSD-2-Clause
+
+namespace OPNsense\Alloy;
+
+use InvalidArgumentException;
+use OPNsense\Core\Backend;
+use RuntimeException;
+
+final class Candidates
+{
+    public const BASE = '/var/db/alloy-plugin';
+    public const PRIVATE_DIR = self::BASE . '/private';
+    public const PUBLIC_DIR = self::BASE . '/runtime';
+    public const BINARY = '/usr/local/bin/alloy';
+    public const SCRIPTS = '/usr/local/opnsense/scripts/OPNsense/Alloy';
+
+    public static function check(bool $ok): void
+    {
+        if (!$ok) {
+            throw new RuntimeException('alloy_backend');
+        }
+    }
+
+    public static function init(): void
+    {
+        self::directory(self::BASE, true);
+        self::directory(self::PUBLIC_DIR, true);
+        self::directory(self::PRIVATE_DIR);
+    }
+
+    public static function directory(string $dir, bool $shared = false): void
+    {
+        $mode = $shared ? 0750 : 0700;
+        if (!is_dir($dir)) {
+            self::check(@mkdir($dir, 0700) || is_dir($dir));
+            self::sync(dirname($dir));
+        }
+        self::check(realpath($dir) === $dir && fileowner($dir) === 0 && !(fileperms($dir) & 0022));
+        self::check(chgrp($dir, $shared ? 'alloy' : 'wheel') && chmod($dir, $mode));
+    }
+
+    public static function sync(string $dir): void
+    {
+        $stream = fopen($dir, 'r');
+        self::check($stream && fsync($stream));
+        fclose($stream);
+    }
+
+    public static function write(string $file, string|array $data, bool $shared = false): void
+    {
+        if (is_array($data)) {
+            $data = json_encode($data, JSON_THROW_ON_ERROR);
+        }
+        $tmp = $file . '.' . self::nonce();
+        $mask = umask(0077);
+        try {
+            $stream = fopen($tmp, 'xb');
+        } finally {
+            umask($mask);
+        }
+        self::check($stream && fwrite($stream, $data) === strlen($data));
+        if ($shared) {
+            self::check(chgrp($tmp, 'alloy') && chmod($tmp, 0640));
+        }
+        self::check(fsync($stream) && fclose($stream) && rename($tmp, $file));
+        self::sync(dirname($file));
+    }
+
+    public static function read(string $file): array
+    {
+        self::check(is_file($file) && realpath($file) === $file && fileowner($file) === 0);
+        return json_decode(file_get_contents($file), true, 64, JSON_THROW_ON_ERROR);
+    }
+
+    public static function nonce(): string
+    {
+        return bin2hex(random_bytes(16));
+    }
+
+    public static function verify(string $id): void
+    {
+        self::check(preg_match('/^[a-f0-9]{32}$/D', $id) === 1);
+    }
+
+    private static function certificates(array $model): array
+    {
+        $general = $model['general'];
+        $files = [];
+        if ($general['cert_ref'] !== '') {
+            $pair = Config::certificate($general['cert_ref']);
+            $files['http.crt'] = $pair['cert'];
+            $files['http.key'] = $pair['key'];
+        }
+        if ($general['ca_ref'] !== '') {
+            $files['client-ca.crt'] = Config::certificate($general['ca_ref'])['cert'];
+        }
+        if ($general['mode'] === 'fleet' && $model['fleet']['ca_ref'] !== '') {
+            $files['fleet-ca.crt'] = Config::certificate($model['fleet']['ca_ref'])['cert'];
+        }
+        return $files;
+    }
+
+    public static function binary(): string
+    {
+        $digest = hash_file('sha256', self::BINARY);
+        self::check($digest !== false);
+        return $digest;
+    }
+
+    public static function dependencies(array $snapshot): string
+    {
+        return hash('sha256', serialize([self::binary(), self::certificates($snapshot['alloy'])]));
+    }
+
+    public static function validate(array $snapshot): void
+    {
+        self::init();
+        $id = self::nonce();
+        $file = self::PRIVATE_DIR . "/candidate-$id.json";
+        self::write($file, $snapshot);
+        try {
+            $result = trim((new Backend())->configdpRun('alloy validate', [$id], false, 35));
+            if (in_array($result, ['invalid_configuration', 'unreadable_source'], true)) {
+                throw new InvalidArgumentException($result);
+            }
+            self::check($result === 'valid');
+        } finally {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+    }
+
+    public static function consume(string $id): string
+    {
+        self::verify($id);
+        $file = self::PRIVATE_DIR . "/candidate-$id.json";
+        self::check(!is_link($file) && filemtime($file) >= time() - 60 && rename($file, "$file.claim"));
+        try {
+            $snapshot = self::read("$file.claim");
+            self::prepare($snapshot, $id, '');
+            return 'valid';
+        } catch (InvalidArgumentException $e) {
+            return $e->getMessage() === 'unreadable_source' ? 'unreadable_source' : 'invalid_configuration';
+        } finally {
+            self::discard($id);
+            unlink("$file.claim");
+        }
+    }
+
+    public static function discard(string $id): void
+    {
+        self::verify($id);
+        foreach ([self::PUBLIC_DIR, self::PRIVATE_DIR] as $dir) {
+            $path = "$dir/$id";
+            if (is_dir($path)) {
+                self::check(realpath($path) === $path);
+                foreach (glob("$path/*") as $file) {
+                    self::check(unlink($file));
+                }
+                self::check(rmdir($path));
+            }
+        }
+    }
+
+    /** Stage immutable inputs. Only an Apply transaction may promote them. */
+    public static function prepare(array $snapshot, string $id, string $storage): array
+    {
+        self::verify($id);
+        $model = $snapshot['alloy'];
+        $g = $model['general'];
+        self::check(in_array($g['user'], ['root', 'alloy'], true));
+        $rendered = Renderer::render($model);
+        $private = self::PRIVATE_DIR . "/$id";
+        $public = self::PUBLIC_DIR . "/$id";
+        self::check(!file_exists($private) && !file_exists($public));
+        self::directory($private);
+        self::directory($public, true);
+        $certs = self::certificates($model);
+        $files = ['config.alloy' => $rendered['config']] + $certs;
+        foreach ($files as $name => $data) {
+            self::write("$public/$name", $data, true);
+        }
+        $args = $rendered['arguments'];
+        if ($storage !== '') {
+            $index = array_search('--storage.path=' . $g['storage'], $args, true);
+            self::check($index !== false);
+            $args[$index] = '--storage.path=' . $storage;
+        }
+        $runtime = [
+            'user' => $g['user'], 'arguments' => $args,
+            'delay' => (int)ceil(Catalogue::seconds($g['restart_delay'])),
+            'timeout' => (int)ceil(Catalogue::seconds($g['stop_timeout'])),
+            'address' => $g['address'], 'port' => $g['port'], 'http_user' => $g['http_user'],
+            'tls' => isset($certs['http.crt']), 'mode' => $g['mode'],
+            'validate' => ['--stability.level=' . $g['stability'],
+                '--feature.community-components.enabled=' . ($g['community'] ? 'true' : 'false')],
+            'sources' => $g['mode'] === 'local' && $model['logs']['enabled']
+                ? array_column($model['logs']['files'], 'path') : [],
+        ];
+        $environment = $rendered['environment'];
+        self::write("$private/runtime.json", $runtime);
+        self::write("$private/environment.json", $environment);
+        self::write("$private/snapshot.json", $snapshot);
+        $binary = self::binary();
+        self::validateGeneration($id);
+        return [
+            'generation' => $id, 'revision' => $snapshot['revision'], 'storage' => $storage,
+            'binary' => $binary, 'user' => $g['user'], 'timeout' => $runtime['timeout'],
+            'dependencies' => hash('sha256', serialize([$binary, $certs])),
+            'digest' => hash('sha256', serialize([$binary, $runtime, $files, $environment])),
+        ];
+    }
+
+    public static function validateGeneration(string $id): void
+    {
+        self::verify($id);
+        $dir = self::PRIVATE_DIR . "/$id";
+        $input = self::read("$dir/runtime.json");
+        $input['environment'] = self::read("$dir/environment.json");
+        $input['id'] = $id;
+        self::check(in_array($input['user'], ['root', 'alloy'], true));
+        // The shell sees only a fixed command. Pass all settings through the pipe after su.
+        $command = ['/usr/bin/timeout', '-k', '1', '20', '/usr/bin/su', '-m', $input['user'],
+            '-c', 'exec /usr/local/bin/php ' . self::SCRIPTS . '/launcher.php validate'];
+        $process = proc_open($command, [
+            ['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w'],
+        ], $pipes, '/', ['PATH' => '/usr/bin:/bin']);
+        self::check(is_resource($process));
+        $payload = json_encode($input, JSON_THROW_ON_ERROR);
+        $written = fwrite($pipes[0], $payload);
+        fclose($pipes[0]);
+        $exit = proc_close($process);
+        self::check($written === strlen($payload));
+        if ($exit === 1 || $exit === 65) {
+            throw new InvalidArgumentException($exit === 65 ? 'unreadable_source' : 'invalid_configuration');
+        }
+        self::check($exit === 0);
+    }
+}
