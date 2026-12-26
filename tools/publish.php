@@ -130,6 +130,10 @@ function signCandidate(array $inputs, OpenSSLAsymmetricKey $key): void
         writePublication("$base/$entry.sig", $signature);
         writePublication("$base/$entry.pub", $public);
         writePublication("$base/$entry", $body);
+        // Keep a retry of the same release byte-identical, including tar headers.
+        foreach (["$entry.sig", "$entry.pub", $entry] as $member) {
+            checkRepository(touch("$base/$member", 0), 'Cannot normalise index timestamps');
+        }
         repositoryRun(['/usr/bin/tar', '--format=ustar', '--zstd', '-cf', "$dir/$archive",
             '-C', $base, "$entry.sig", "$entry.pub", $entry]);
         foreach (["$entry.sig", "$entry.pub", $entry] as $member) {

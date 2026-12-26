@@ -2,5 +2,8 @@
 /dist/
 /release/
 /signed-output/
+/signed/
+/index/
+/assets/
 /.build/
 .DS_Store

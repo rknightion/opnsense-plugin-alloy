@@ -31,6 +31,7 @@ lint:
 test:
     just --dump --dump-format json > /dev/null
     php tests/package_contract.php
+    php tests/publish.php
     php tests/renderer.php
     php tests/model_contract.php
     php tests/upgrade_plan.php
@@ -58,6 +59,11 @@ verify-runtime archive:
 package-runtime archive='':
     php tools/package.php runtime {{ quote(archive) }}
 
+# Build a throwaway upgrade target without changing the release pair.
+[group('package')]
+package-next-runtime:
+    PKG_REVISION="$(php -r 'require "tools/repository.php"; echo packageRevision() + 1;')" just package-runtime
+
 # Install, exercise and remove the runtime in a clean FreeBSD guest.
 [group('check')]
 native-test:
@@ -78,10 +84,30 @@ catalogue-test:
 release-track family abi:
     php tools/repository.php track {{ quote(family) }} {{ quote(abi) }}
 
-# Collect both base packages and the offline migration kit for lab use.
+# Collect the reviewed package pair and offline migration kit.
 [group('release')]
 release-bundle:
     php tools/repository.php bundle dist release
+
+# Bind the FreeBSD pkg indexes to the candidate manifest.
+[group('release')]
+prepare-catalogue:
+    php tools/publish.php prepare
+
+# Sign the approved manifest on the isolated release runner.
+[group('release')]
+sign-public:
+    php tools/publish.php sign
+
+# Fetch from the staged public repository with native pkg and check its trust root.
+[group('release')]
+verify-catalogue:
+    php tests/catalogue.php --published
+
+# Collect versioned release assets after native verification.
+[group('release')]
+archive-release:
+    php tools/archive.php
 
 # Sign a verified bundle offline and prepare separate bootstrap files.
 [group('release')]

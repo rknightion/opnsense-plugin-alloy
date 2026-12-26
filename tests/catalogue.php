@@ -85,19 +85,35 @@ checkRepository(PHP_OS === 'FreeBSD', 'Run catalogue acceptance in an isolated F
 umask(0077);
 $dir = newDirectory(sys_get_temp_dir() . '/alloy-catalogue-' . bin2hex(random_bytes(12)));
 try {
-    $key = "$dir/ephemeral.pem";
-    repositoryRun([OPENSSL_BIN, 'genrsa', '-out', $key, '2048']);
-    bundle(REPO . '/dist', "$dir/bundle");
-    rejectStalePair($dir);
-    require_once "$dir/bundle/migrate.php";
-    $migration = new Migration("$dir/bundle", new MigrationHost());
-    checkRepository($migration->verifyRelease() === releaseInputs()['packages'], 'Migration receipt did not match the pair');
-    $location = 'example.github.io/example-alloy';
-    repositoryRun([PHP_BINARY, REPO . '/tools/repository.php', 'sign', "$dir/bundle", "$dir/output", $key, $location]);
-    $track = releaseInputs()['track']['path'];
-    $catalogue = "$dir/output/www/$track";
-    $trust = "$dir/output/bootstrap";
-    $url = "https://$location/$track";
+    if (($argv[1] ?? '') === '--published') {
+        require_once REPO . '/tools/publish.php';
+        $track = releaseInputs()['track']['path'];
+        $catalogue = REPO . "/signed/www/$track";
+        $trust = newDirectory("$dir/bootstrap");
+        newDirectory("$trust/revoked");
+        newDirectory("$trust/trusted");
+        foreach (['Alloy.conf', 'trusted/Alloy'] as $file) {
+            checkRepository(copy(REPO . "/signed/bootstrap/$file", "$trust/$file"), 'Missing bootstrap file');
+        }
+        $url = 'https://' . PAGES_LOCATION . "/$track";
+        checkRepository(file_get_contents("$trust/trusted/Alloy") === str_replace('%%SHA256%%',
+            '795a9670a861675cc7fa8639b4af1f35cb46706f3f9d9e8e2e79710eca3e811f', file_get_contents(TEMPLATES . '/fingerprint.in')),
+            'Unexpected public fingerprint');
+    } else {
+        $key = "$dir/ephemeral.pem";
+        repositoryRun([OPENSSL_BIN, 'genrsa', '-out', $key, '2048']);
+        bundle(REPO . '/dist', "$dir/bundle");
+        rejectStalePair($dir);
+        require_once "$dir/bundle/migrate.php";
+        $migration = new Migration("$dir/bundle", new MigrationHost());
+        checkRepository($migration->verifyRelease() === releaseInputs()['packages'], 'Migration receipt did not match the pair');
+        $location = 'example.github.io/example-alloy';
+        repositoryRun([PHP_BINARY, REPO . '/tools/repository.php', 'sign', "$dir/bundle", "$dir/output", $key, $location]);
+        $track = releaseInputs()['track']['path'];
+        $catalogue = "$dir/output/www/$track";
+        $trust = "$dir/output/bootstrap";
+        $url = "https://$location/$track";
+    }
     refresh("$dir/good", $catalogue, $trust, $url, true);
     file_put_contents("$trust/trusted/Alloy", str_replace('%%SHA256%%', str_repeat('0', 64),
         file_get_contents(TEMPLATES . '/fingerprint.in')));

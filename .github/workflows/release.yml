@@ -1,9 +1,7 @@
-name: Offline lab bundle
+name: Release candidate
 
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
 
 permissions:
   contents: read
@@ -14,8 +12,9 @@ concurrency:
 
 jobs:
   bundle:
-    name: Prepare FreeBSD lab artifacts
-    runs-on: ubuntu-24.04
+    name: Build FreeBSD packages and native indexes
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,14 +31,19 @@ jobs:
             set -eu
             just package-runtime
             just package-plugin
-            PKG_REVISION=1 just package-runtime
+            just package-next-runtime
             just native-test
             just catalogue-test
             just release-bundle
+            just prepare-catalogue
+      - name: Record the candidate digest
+        run: sha256sum release/manifest.json | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: alloy-lab-freebsd-15-amd64-${{ github.sha }}
-          path: release/
+          name: alloy-candidate-${{ github.sha }}
+          path: |
+            release/
+            index/
           if-no-files-found: error
           retention-days: 30
           compression-level: 0

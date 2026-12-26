@@ -51,10 +51,11 @@ jobs:
             set -eu
             just package-runtime
             just package-plugin
-            export PKG_REVISION=1
-            just package-runtime
+            just package-next-runtime
             just native-test
             just catalogue-test
+            just release-bundle
+            just prepare-catalogue
 
   ci-success:
     name: ci-success
