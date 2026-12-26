@@ -210,7 +210,7 @@ function signCatalogue(string $source, string $destination, string $pem, string 
     echo "Signed offline catalogue. Provision bootstrap separately. Public key SHA256 ", hash('sha256', $public), "\n";
 }
 
-if (realpath($argv[0]) === __FILE__) {
+if (realpath($argv[0] ?? '') === __FILE__) {
     set_error_handler(static function (int $severity, string $message): never {
         throw new RuntimeException($message);
     });

@@ -51,4 +51,31 @@ foreach ([
     insist($journal || !str_contains($message, 'recover'), 'premature_recovery');
 }
 insist(!str_contains(migrationFailure('handover', new RuntimeException('sensitive'), true), 'sensitive'), 'detail_leak');
-echo "Migration CLI help, argument checks and phase-specific failure guidance passed\n";
+// Like the standalone CLI, load repository helpers for the first time inside stage().
+$dir = realpath(sys_get_temp_dir()) . '/alloy-stage-' . bin2hex(random_bytes(10));
+insist(mkdir($dir, 0700), 'fixture_directory');
+try {
+    try {
+        Migration::stage("$dir/incomplete", $dir);
+        throw new RuntimeException('accepted_empty_package_directory');
+    } catch (DomainException $error) {
+        insist($error->getMessage() === 'missing_artifact', 'wrong_staging_failure');
+    }
+    $versions = packageVersions();
+    foreach ($versions as $name => $version) {
+        file_put_contents("$dir/$name-$version.pkg", "fixture $name $version");
+    }
+    Migration::stage("$dir/complete", $dir);
+    $migration = new Migration("$dir/complete", new MigrationHost(), $dir);
+    insist($migration->verifyRelease() === $versions, 'unexpected_staged_versions');
+} finally {
+    foreach (["$dir/incomplete", "$dir/complete", $dir] as $folder) {
+        if (is_dir($folder)) {
+            foreach (glob("$folder/*") as $file) {
+                unlink($file);
+            }
+            rmdir($folder);
+        }
+    }
+}
+echo "Migration CLI help, argument checks, source staging and phase-specific failure guidance passed\n";
