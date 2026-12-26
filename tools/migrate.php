@@ -491,7 +491,36 @@ final class Migration
             file_get_contents($prefix . LegacyLayout::CONFIG), file_get_contents($prefix . LegacyLayout::ENV));
     }
 
-    private function inspect(): array
+    private function destinationParent(string $destination): array
+    {
+        clearstatcache(true);
+        $parent = dirname($destination);
+        insist(is_dir($parent) && realpath($parent) === $parent && is_writable($parent), 'unsafe_destination_parent');
+        for ($dir = $parent; ; $dir = dirname($dir)) {
+            insist(($this->root !== '' || fileowner($dir) === 0) && !(fileperms($dir) & 0022), 'unsafe_destination_parent');
+            if ($dir === '/' || $dir === $this->root) {
+                break;
+            }
+        }
+        $stat = stat($parent);
+        return [$stat['dev'], $stat['ino']];
+    }
+
+    private function checkDestination(string $storage, string $state): array
+    {
+        insist(preg_match('~\A(?:/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,254})+\z~', $storage) === 1, 'invalid_destination');
+        $destination = $this->root . $storage;
+        foreach ([$state, $this->work, dirname($this->private), $this->root . '/usr/local',
+            $this->root . '/var/run', $this->root . '/var/log/alloy.log'] as $protected) {
+            insist(!str_starts_with("$destination/", "$protected/") && !str_starts_with("$protected/", "$destination/"),
+                'storage_conflict');
+        }
+        $parent = $this->destinationParent($destination);
+        insist(!file_exists($destination) && !is_link($destination), 'storage_conflict');
+        return $parent;
+    }
+
+    private function inspect(?string $storage = null): array
     {
         $versions = $this->verifyRelease();
         $packages = $this->host->inventory();
@@ -515,6 +544,12 @@ final class Migration
             && ($this->root !== '' || fileowner($state) === 0) && !(fileperms($state) & 0022), 'unsafe_state');
         $originalState = [fileinode($state), stat($state)['dev']];
         $pid = $this->host->legacyPid($layout);
+        insist($storage === null || $layout['daemon'], 'destination_requires_supervisor');
+        $destinationParent = null;
+        if ($storage !== null) {
+            $destinationParent = $this->checkDestination($storage, $state);
+            $layout['model']['general']['storage'] = $layout['summary']['plugin_storage'] = $storage;
+        }
         $destination = $this->root . $layout['model']['general']['storage'];
         if ($layout['daemon']) {
             insist($pid !== null, 'daemon_cwd_unconfirmed');
@@ -545,16 +580,18 @@ final class Migration
         $summary['trust'] = hash('sha256', json_encode([
             $layout['summary'], $metadata, $summary['legacy_version'], $summary['running'], $originalState,
             hash_file('sha256', "$this->work/release.json"),
+            ...($destinationParent === null ? [] : [$destinationParent]),
         ], JSON_THROW_ON_ERROR));
         if ($layout['daemon']) {
             $summary['confirm_remote_writers'] = hash('sha256', 'remote-writers-verified:' . $summary['trust']);
         }
-        return compact('summary', 'versions', 'metadata', 'packages', 'pid', 'layout', 'state', 'destination', 'originalState');
+        return compact('summary', 'versions', 'metadata', 'packages', 'pid', 'layout', 'state', 'destination',
+            'originalState', 'destinationParent');
     }
 
-    public function preflight(): array
+    public function preflight(?string $storage = null): array
     {
-        return $this->inspect()['summary'];
+        return $this->inspect($storage)['summary'];
     }
 
     private function reserved(string $file): string
@@ -572,10 +609,10 @@ final class Migration
         rename($file, $target);
     }
 
-    public function handover(string $trust, string $writers = ''): array
+    public function handover(string $trust, string $writers = '', ?string $storage = null): array
     {
         insist(!file_exists($this->journalFile), 'stage_already_used');
-        $plan = $this->inspect();
+        $plan = $this->inspect($storage);
         insist(hash_equals($plan['summary']['trust'], $trust), 'fleet_acknowledgement_required');
         if ($plan['layout']['daemon']) {
             insist(hash_equals($plan['summary']['confirm_remote_writers'], $writers), 'confirm_remote_writers_required');
@@ -627,8 +664,22 @@ final class Migration
         insist(preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D', $snapshot['state']) === 1, 'invalid_state_id');
         $destination = $plan['destination'];
         insist(!file_exists($destination) && !is_link($destination), 'destination_changed');
-        mkdir($destination, 0700);
-        $this->host->command(['/bin/cp', '-a', $this->reserved($state), "$destination/{$snapshot['state']}"]);
+        if ($plan['destinationParent'] !== null) {
+            insist($this->destinationParent($destination) === $plan['destinationParent'], 'destination_parent_changed');
+            // Record the directory identity before publishing it, so recovery will
+            // only move state created by this operation.
+            $backup = dirname($this->reserved($destination));
+            insist(mkdir($backup, 0700) && mkdir("$backup/staged", 0700), 'destination_create');
+            $this->journal['destinationInode'] = fileinode("$backup/staged");
+            $this->mark('copy-state');
+            $this->host->command(['/bin/cp', '-a', $this->reserved($state), "$backup/staged/{$snapshot['state']}"]);
+            insist($this->destinationParent($destination) === $plan['destinationParent']
+                && !file_exists($destination) && !is_link($destination)
+                && rename("$backup/staged", $destination), 'destination_changed');
+        } else {
+            mkdir($destination, 0700);
+            $this->host->command(['/bin/cp', '-a', $this->reserved($state), "$destination/{$snapshot['state']}"]);
+        }
         $this->mark('apply');
         $this->host->activate($snapshot);
         $this->mark('await-delivery');
@@ -727,8 +778,12 @@ final class Migration
         $saved = $savedState;
         if (is_dir($saved)) {
             $destination = $j['destination'] ?? $state;
-            if (isset($j['revision']) && is_dir($destination)) {
-                $intervening = dirname($destination) . '/.alloy-' . $j['id'];
+            if (isset($j['destinationParent'])) {
+                if (isset($j['destinationInode'])) {
+                    $this->retainDestination($destination, $j);
+                }
+            } elseif (isset($j['revision']) && is_dir($destination)) {
+                $intervening = dirname($this->reserved($destination));
                 if (!is_dir($intervening)) {
                     mkdir($intervening, 0700);
                 }
@@ -749,6 +804,21 @@ final class Migration
             $this->host->ready($layout);
         }
         insist(($this->host->legacyPid($layout) !== null) === ($j['pid'] !== null), 'legacy_status_changed');
+    }
+
+    private function retainDestination(string $destination, array $journal): void
+    {
+        [$device] = $journal['destinationParent'];
+        $backup = dirname($this->reserved($destination));
+        insist($this->destinationParent($destination) === $journal['destinationParent'], 'destination_parent_changed');
+        if (!file_exists($destination) && !is_link($destination)) {
+            return;
+        }
+        insist($this->destinationParent("$backup/intervening")[0] === $device && !(fileperms($backup) & 0077)
+            && is_dir($destination) && realpath($destination) === $destination
+            && fileinode($destination) === $journal['destinationInode'] && stat($destination)['dev'] === $device
+            && !file_exists("$backup/intervening") && !is_link("$backup/intervening")
+            && rename($destination, "$backup/intervening"), 'unsafe_intervening_state');
     }
 }
 
@@ -772,13 +842,21 @@ if (realpath($argv[0]) === __FILE__) {
             $migration = new Migration(__DIR__, new MigrationHost());
             $migration->verifyRelease();
             require_once __DIR__ . '/Renderer.php';
+            $maxArgs = match ($action) {
+                'preflight', 'commit', 'rollback' => 3,
+                'handover' => 5,
+                'recover' => 2,
+                default => throw new DomainException('unknown_action'),
+            };
+            insist(count($argv) <= $maxArgs, 'unexpected_arguments');
             if ($action !== 'preflight') {
-                $guard = fopen(__DIR__ . '/migration.lock', 'ce');
+                // Use the immutable receipt so rejected approvals create no file.
+                $guard = fopen(__DIR__ . '/release.json', 'r+');
                 insist(flock($guard, LOCK_EX | LOCK_NB), 'concurrent_handover');
             }
             $result = match ($action) {
-                'preflight' => $migration->preflight(),
-                'handover' => $migration->handover($argv[2] ?? '', $argv[3] ?? ''),
+                'preflight' => $migration->preflight($argv[2] ?? null),
+                'handover' => $migration->handover($argv[2] ?? '', $argv[3] ?? '', $argv[4] ?? null),
                 'commit', 'recover', 'rollback' => $migration->resume($action, $argv[2] ?? ''),
                 default => throw new DomainException('unknown_action'),
             };
