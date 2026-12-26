@@ -173,6 +173,7 @@ final class Candidates
         $g = $model['general'];
         self::check(in_array($g['user'], ['root', 'alloy'], true));
         $rendered = Renderer::render($model);
+        Config::checkTrust($model);
         $private = self::PRIVATE_DIR . "/$id";
         $public = self::PUBLIC_DIR . "/$id";
         self::check(!file_exists($private) && !file_exists($public));
@@ -223,7 +224,7 @@ final class Candidates
         $input['id'] = $id;
         self::check(in_array($input['user'], ['root', 'alloy'], true));
         // The shell sees only a fixed command. Pass all settings through the pipe after su.
-        $command = ['/usr/bin/timeout', '-k', '1', '20', '/usr/bin/su', '-m', $input['user'],
+        $command = ['/bin/timeout', '-k', '1', '20', '/usr/bin/su', '-m', $input['user'],
             '-c', 'exec /usr/local/bin/php ' . self::SCRIPTS . '/launcher.php validate'];
         $process = proc_open($command, [
             ['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w'],

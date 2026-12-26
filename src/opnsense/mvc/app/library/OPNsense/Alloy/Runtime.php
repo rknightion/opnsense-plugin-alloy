@@ -77,14 +77,48 @@ final class Runtime
         return true;
     }
 
+    private static function ownership(bool $requireHandover = false): void
+    {
+        $marker = self::get('ownership');
+        if (!$requireHandover && (!$marker || ($marker['owner'] ?? '') === 'plugin')) {
+            return;
+        }
+        if (($marker['owner'] ?? '') !== 'handover' || !is_string($marker['id'] ?? null)
+            || !preg_match('/^[a-f0-9]{32}$/D', $marker['id']) || getenv('ALLOY_MIGRATION_ID') !== $marker['id']) {
+            throw new DomainException('handover');
+        }
+    }
+
+    /** The migration tool has stopped the legacy writer and checked the imported identity. */
+    public static function adopt(array $snapshot): void
+    {
+        Candidates::init();
+        self::exclusive(function () use ($snapshot) {
+            self::ownership(true);
+            Candidates::check(!self::get('maintenance') && !self::get('journal') && self::stopped());
+            self::pin($snapshot, []);
+            $key = 'state-' . $snapshot['state'];
+            $path = self::statePath($snapshot);
+            $record = [
+                'storage' => $path, 'identity' => self::identity($snapshot['alloy']),
+                'user' => $snapshot['alloy']['general']['user'],
+            ];
+            Candidates::check(!self::get($key) || self::get($key) === $record);
+            self::storageRoot(dirname($path));
+            self::put($key, $record);
+            self::state($snapshot, false);
+        });
+    }
+
     public static function writer(callable $fn): mixed
     {
         Candidates::init();
         return self::lock('writer', function () use ($fn) {
+            self::ownership();
             if (self::get('maintenance')) {
                 throw new DomainException('maintenance');
             }
-            self::checkReceipt(Config::snapshot());
+            self::checkReceipt(Config::locked(fn() => Config::snapshot()));
             return $fn();
         });
     }
@@ -169,5 +203,825 @@ final class Runtime
             }
         }
         throw new DomainException('state_conflict');
+    }
+
+    private static function command(array $args, ?int &$exit = null): string
+    {
+        $process = proc_open($args, [
+            ['file', '/dev/null', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w'],
+        ], $pipes, '/', ['PATH' => '/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin']);
+        Candidates::check(is_resource($process));
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $exit = proc_close($process);
+        return trim($output);
+    }
+
+    private static function run(array $args): void
+    {
+        self::command($args, $exit);
+        Candidates::check($exit === 0);
+    }
+
+    private static function pid(string $name): int
+    {
+        $value = trim((string)@file_get_contents(self::DIR . "/$name.pid"));
+        return ctype_digit($value) ? (int)$value : 0;
+    }
+
+    private static function executable(int $pid, string $path): bool
+    {
+        if ($pid < 2) {
+            return false;
+        }
+        $info = self::command(['/usr/bin/procstat', '-b', (string)$pid], $exit);
+        return !$exit && str_ends_with($info, $path) && preg_match('/\s' . preg_quote($path, '/') . '$/D', $info);
+    }
+
+    private static function supervisor(string $generation): int
+    {
+        $pid = self::pid('supervisor');
+        if (self::executable($pid, '/usr/sbin/daemon')) {
+            $title = self::command(['/bin/ps', '-ww', '-p', (string)$pid, '-o', 'args=']);
+            if (str_contains($title, "os-alloy-$generation" . '[')) {
+                return $pid;
+            }
+        }
+        return 0;
+    }
+
+    /** Identity changes on a daemon respawn, even when the config and socket are identical. */
+    private static function child(array $active): ?array
+    {
+        if (empty($active['generation']) || !($parent = self::supervisor($active['generation']))) {
+            return null;
+        }
+        $pid = self::pid('child');
+        if (!self::executable($pid, Candidates::BINARY)) {
+            return null;
+        }
+        $line = self::command(['/bin/ps', '-ww', '-p', (string)$pid, '-o', 'ppid=', '-o', 'lstart=', '-o', 'args=']);
+        $config = Candidates::PUBLIC_DIR . '/' . $active['generation'] . '/config.alloy';
+        if (!preg_match('/^' . $parent . '\s+(.{24})\s+/', $line, $match) || !str_ends_with($line, $config)) {
+            return null;
+        }
+        return [$pid, $parent, $match[1]];
+    }
+
+    private static function ownsSocket(int $pid, string $address, int $port): bool
+    {
+        $ipv6 = str_contains($address, ':');
+        $lines = self::command(['/usr/bin/sockstat', $ipv6 ? '-6l' : '-4l', '-P', 'tcp', '-p', (string)$port], $exit);
+        if ($exit !== 0) {
+            return false;
+        }
+        $owners = [];
+        foreach (explode("\n", $lines) as $line) {
+            $fields = preg_split('/\s+/', trim($line));
+            if (!isset($fields[5]) || !str_ends_with($fields[5], ":$port")) {
+                continue;
+            }
+            $ip = trim(substr($fields[5], 0, -strlen(":$port")), '[]');
+            if ($ip === '*' || @inet_pton($ip) === inet_pton($address)) {
+                $owners[] = (int)$fields[2];
+            }
+        }
+        return $owners === [$pid];
+    }
+
+    private static function probe(array $active, ?array $identity, string $endpoint = 'ready'): bool
+    {
+        if (!$identity) {
+            return false;
+        }
+        $id = $active['generation'];
+        $runtime = self::get("$id/runtime");
+        $ip = match ($runtime['address']) {
+            '0.0.0.0' => '127.0.0.1', '::' => '::1', default => $runtime['address'],
+        };
+        $port = $runtime['port'];
+        if (!self::ownsSocket($identity[0], $ip, $port)) {
+            return false;
+        }
+        $host = str_contains($ip, ':') ? "[$ip]" : $ip;
+        $options = ['socket' => ['bindto' => "$host:0"]];
+        if ($runtime['tls']) {
+            // Pin the exact certificate staged from the local trust store, including on wildcard listeners.
+            $fingerprint = openssl_x509_fingerprint(file_get_contents(Candidates::PUBLIC_DIR . "/$id/http.crt"), 'sha256');
+            Candidates::check(is_string($fingerprint));
+            $options['ssl'] = [
+                'peer_fingerprint' => ['sha256' => $fingerprint], 'verify_peer' => false, 'verify_peer_name' => false,
+            ];
+            $dir = Candidates::PUBLIC_DIR . "/$id";
+            if (is_file("$dir/client-ca.crt")) {
+                $options["ssl"]["local_cert"] = "$dir/http.crt";
+                $options["ssl"]["local_pk"] = "$dir/http.key";
+            }
+        }
+        $scheme = $runtime['tls'] ? 'tls' : 'tcp';
+        $stream = @stream_socket_client("$scheme://$host:$port", $errno, $error, 1, STREAM_CLIENT_CONNECT,
+            stream_context_create($options));
+        if (!$stream) {
+            return false;
+        }
+        stream_set_timeout($stream, 1);
+        $auth = '';
+        if ($runtime['http_user'] !== '') {
+            $password = self::get("$id/environment")['ALLOY_HTTP_PASSWORD'];
+            $auth = 'Authorization: Basic ' . base64_encode($runtime['http_user'] . ':' . $password) . "\r\n";
+        }
+        @fwrite($stream, "GET /-/$endpoint HTTP/1.1\r\nHost: $host:$port\r\n" . $auth . "Connection: close\r\n\r\n");
+        $line = @fgets($stream, 256);
+        fclose($stream);
+        return $line && preg_match('#^HTTP/1\.[01] 200 #', $line)
+            && self::ownsSocket($identity[0], $ip, $port) && self::child($active) === $identity;
+    }
+
+    private static function running(): bool
+    {
+        return self::supervisor(self::get('process')['generation'] ?? '') > 0;
+    }
+
+    private static function stopped(): bool
+    {
+        if (self::running() || self::executable(self::pid('child'), Candidates::BINARY)) {
+            return false;
+        }
+        // Refuse a second writer even if both PID files disappeared.
+        self::command(['/usr/bin/pgrep', '-f', '^/usr/local/bin/alloy run '], $exit);
+        if ($exit !== 1) {
+            return false;
+        }
+        self::command(['/usr/bin/pgrep', '-f', '^daemon: os-alloy-'], $exit);
+        return $exit === 1;
+    }
+
+    private static function stop(): bool
+    {
+        $process = self::get('process');
+        $parent = self::supervisor($process['generation'] ?? '');
+        if ($parent) {
+            self::command(['/bin/kill', '-TERM', (string)$parent]);
+        }
+        $until = microtime(true) + ($process['timeout'] ?? 90);
+        do {
+            if (self::stopped()) {
+                self::remove('process');
+                return true;
+            }
+            usleep(200000);
+        } while (microtime(true) < $until);
+        return false;
+    }
+
+    private static function start(array $active, ?array $selected = null): bool
+    {
+        if (empty($active['generation']) || $active['binary'] !== Candidates::binary() || !self::stopped()) {
+            return false;
+        }
+        self::lock('writer', function () use ($active, $selected) {
+            self::ownership();
+            $current = Config::locked(fn() => Config::snapshot());
+            if (!$selected || self::digest($current) !== self::digest($selected)) {
+                Candidates::check(self::checkReceipt($current));
+            }
+            Candidates::check(self::get('active') === $active);
+            self::put('process', $active);
+            self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/launcher.php', 'run']);
+        });
+        $until = microtime(true) + 30;
+        $identity = null;
+        do {
+            $current = self::child($active);
+            if ($identity !== null && $identity !== $current) {
+                return false;
+            }
+            $identity = $current;
+            if (self::probe($active, $identity)) {
+                return true;
+            }
+            usleep(200000);
+        } while (microtime(true) < $until);
+        return false;
+    }
+
+    private static function statePath(array $snapshot): string
+    {
+        $root = $snapshot['alloy']['general']['storage'];
+        Candidates::check(Catalogue::path($root) && preg_match(self::UUID, $snapshot['state'] ?? ''));
+        return $root . '/' . $snapshot['state'];
+    }
+
+    private static function storageRoot(string $root): void
+    {
+        Candidates::check(!str_starts_with($root . '/', Candidates::BASE . '/'));
+        $parent = dirname($root);
+        Candidates::check(realpath($parent) === $parent && fileowner($parent) === 0 && !(fileperms($parent) & 0022));
+        if (!file_exists($root)) {
+            Candidates::directory($root, true);
+        }
+        Candidates::check(realpath($root) === $root && fileowner($root) === 0 && !(fileperms($root) & 0022));
+    }
+
+    private static function state(array $snapshot, bool $create): void
+    {
+        $path = self::statePath($snapshot);
+        $model = $snapshot['alloy'];
+        $user = $model['general']['user'];
+        $marker = 'state-' . $snapshot['state'];
+        $expected = ['storage' => $path, 'identity' => self::identity($model), 'user' => $user];
+        $record = self::get($marker);
+        if (!$record && $create) {
+            self::storageRoot(dirname($path));
+            Candidates::check(!file_exists($path) && mkdir($path, 0700) && chown($path, $user));
+            Candidates::sync(dirname($path));
+            self::put($marker, $expected);
+            $record = $expected;
+        }
+        Candidates::check($record === $expected && is_dir($path) && realpath($path) === $path);
+        // Verify traversal and access after dropping privileges. Never source the path as shell text.
+        $cmd = ['/bin/timeout', '20', '/usr/bin/su', '-m', $user, '-c',
+            'exec /usr/local/bin/php ' . Candidates::SCRIPTS . '/launcher.php state'];
+        $process = proc_open($cmd, [
+            ['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w'],
+        ], $pipes, '/', ['PATH' => '/bin:/usr/bin', 'ALLOY_STATE' => $path]);
+        Candidates::check(is_resource($process) && proc_close($process) === 0);
+    }
+
+    private static function pin(array $snapshot, array $candidate): void
+    {
+        self::lock('writer', fn() => Config::locked(function () use ($snapshot, $candidate) {
+            if (self::digest(Config::snapshot()) !== self::digest($snapshot)
+                || (isset($candidate['dependencies']) && $candidate['dependencies'] !== Candidates::dependencies($snapshot))) {
+                throw new DomainException('stale');
+            }
+        }));
+    }
+
+    private static function phase(array $transaction, string $phase): void
+    {
+        self::put('journal', ['phase' => $phase] + $transaction);
+    }
+
+    private static function failed(array $transaction): string
+    {
+        if (!self::stop()) {
+            return 'failed-stopping';
+        }
+        $old = $transaction['old'];
+        $new = $transaction['new'];
+        self::put('rejected', [
+            'revision' => $new['revision'], 'digest' => $new['digest'] ?? '', 'running' => $transaction['running'],
+        ]);
+        if (isset($transaction['move'])) {
+            self::undoMove($transaction);
+        }
+        self::put('active', $old);
+        if ($transaction['running'] && !empty($old['generation'])) {
+            if (!self::resume($old)) {
+                return self::stop() ? 'failed-stopped' : 'failed-stopping';
+            }
+        }
+        self::remove('journal');
+        return $transaction['running'] && !empty($old['generation']) ? 'failed-restored' : 'failed-stopped';
+    }
+
+    private static function resume(array $active): bool
+    {
+        if (empty($active['generation']) || self::get('restore')) {
+            return false;
+        }
+        $snapshot = self::get($active['generation'] . '/snapshot');
+        self::state($snapshot, false);
+        return self::start($active);
+    }
+
+    private static function cleanup(array $transaction): void
+    {
+        $old = $transaction['old'];
+        $previous = self::get('previous');
+        if (!empty($previous['generation']) && !in_array($previous['generation'], [
+            $old['generation'] ?? null, $transaction['new']['generation'] ?? null,
+        ], true)) {
+            Candidates::discard($previous['generation']);
+        }
+        self::put('previous', $old);
+        self::remove('rejected');
+        self::remove('journal');
+    }
+
+    private static function commit(array $snapshot, array $transaction): void
+    {
+        self::lock('writer', function () use ($snapshot, $transaction) {
+            $current = Config::locked(fn() => Config::snapshot());
+            if (self::digest($current) === self::digest($snapshot)) {
+                self::receipt($current);
+                self::remove('restore');
+            } elseif (self::get('restore') || !self::checkReceipt($current)) {
+                throw new DomainException('restore_required');
+            }
+            self::phase($transaction, 'committed');
+        });
+        self::cleanup($transaction);
+    }
+
+    private static function apply(array $snapshot, bool $boot, ?array $move = null): string
+    {
+        $old = self::get('active');
+        $model = $snapshot['alloy'];
+        $enabled = $model['general']['enabled'];
+        $new = ['revision' => $snapshot['revision']];
+        $running = self::running();
+        if ($enabled) {
+            $id = Candidates::nonce();
+            try {
+                $new = Candidates::prepare($snapshot, $id, self::statePath($snapshot));
+                self::pin($move['before'] ?? $snapshot, $new);
+            } catch (Throwable $e) {
+                Candidates::discard($id);
+                if ($boot && !self::stop()) {
+                    return 'failed-stopping';
+                }
+                throw $e;
+            }
+        } else {
+            self::pin($snapshot, []);
+        }
+        $transaction = compact('old', 'new', 'running');
+        if ($move) {
+            $transaction['move'] = $move;
+        }
+        if ($enabled && !$move && ($old['digest'] ?? '') === $new['digest'] && self::probe($old, self::child($old))) {
+            Candidates::discard($id);
+            $old['revision'] = $snapshot['revision'];
+            self::put('active', $old);
+            self::remove('rejected');
+            return 'succeeded';
+        }
+        self::phase($transaction, 'prepared');
+        self::phase($transaction, 'stopping');
+        if (!self::stop()) {
+            return 'failed-stopping';
+        }
+        self::phase($transaction, 'stopped');
+        try {
+            if ($move) {
+                $snapshot = self::copyStorage($transaction);
+                $new['revision'] = $snapshot['revision'];
+                $transaction['new'] = $new;
+                Candidates::write(self::DIR . "/$id/snapshot.json", $snapshot);
+            }
+            if ($enabled) {
+                self::state($snapshot, true);
+            }
+            self::phase($transaction, 'promoted');
+            self::put('active', $new);
+            if ($enabled && (!$move || $running)) {
+                self::phase($transaction, 'starting');
+                Candidates::check(self::start($new, $snapshot));
+            }
+            self::commit($snapshot, $transaction);
+        } catch (Throwable) {
+            if ((self::get('journal')['phase'] ?? '') === 'committed') {
+                return 'succeeded';
+            }
+            return self::failed($transaction);
+        }
+        return 'succeeded';
+    }
+
+    private static function operate(string $action, ?string $revision = null, ?string $target = null): string
+    {
+        self::ownership();
+        if ($action === 'stop') {
+            if ($revision !== null && Config::locked(fn() => Config::snapshot()['revision']) !== $revision) {
+                throw new DomainException('stale');
+            }
+            return self::stop() ? 'succeeded' : 'failed-stopping';
+        }
+        if (self::get('maintenance')) {
+            throw new DomainException('maintenance');
+        }
+        $snapshot = self::lock('writer', function () {
+            $current = Config::locked(fn() => Config::snapshot());
+            self::checkReceipt($current);
+            return $current;
+        });
+        if ($revision !== null && $snapshot['revision'] !== $revision) {
+            throw new DomainException('stale');
+        }
+        $journal = self::get('journal');
+        if ($journal) {
+            if ($journal['phase'] === 'committed') {
+                self::cleanup($journal);
+            } elseif ($action === 'boot' || $action === 'recover') {
+                return self::failed($journal);
+            } else {
+                throw new DomainException('recovery_required');
+            }
+        }
+        $active = self::get('active');
+        $rejected = self::get('rejected');
+        if ($action === 'boot' && ($rejected['revision'] ?? '') === $snapshot['revision']) {
+            if (!self::stop()) {
+                return 'failed-stopping';
+            }
+            return $rejected['running'] && self::resume($active) ? 'failed-restored' : 'failed-stopped';
+        }
+        if (in_array($action, ['apply', 'boot'], true)) {
+            return self::apply($snapshot, $action === 'boot');
+        }
+        if (empty($active['generation']) || self::get('restore')) {
+            throw new DomainException('apply_required');
+        }
+        if ($action === 'moveStorage') {
+            return self::move($snapshot, $active, $target);
+        }
+        if ($action === 'start' && self::running()) {
+            return 'succeeded';
+        }
+        if ($action === 'restart' && !self::stop()) {
+            return 'failed-stopping';
+        }
+        Candidates::check(in_array($action, ['start', 'restart'], true));
+        if (self::resume($active)) {
+            return 'succeeded';
+        }
+        return self::stop() ? 'failed-stopped' : 'failed-stopping';
+    }
+
+    public static function status(?string $id = null): array
+    {
+        Candidates::init();
+        if ($id !== null && !preg_match(self::UUID, $id)) {
+            throw new DomainException('invalid_request');
+        }
+        $snapshot = Config::snapshot();
+        $active = self::get('active');
+        $child = self::child($active);
+        $operation = $id ? self::get("job-$id") : [];
+        return [
+            'saved_revision' => $snapshot['revision'], 'active_revision' => $active['revision'] ?? null,
+            'process' => $child ? 'running' : (self::running() ? 'restart-loop' : 'stopped'),
+            'ready' => self::probe($active, $child),
+            'health' => !$child ? 'unknown' : (self::probe($active, $child, 'healthy') ? 'healthy' : 'unhealthy'),
+            'fleet' => 'unknown', 'delivery' => 'unknown',
+            'restore_required' => (bool)self::get('restore'),
+            'rejected_revision' => self::get('rejected')['revision'] ?? null,
+            'maintenance' => self::get('maintenance')['phase'] ?? null,
+            'recovery' => self::get('journal')['phase'] ?? null,
+            'operation' => $operation ? ['id' => $id, 'result' => $operation['result']] : null,
+        ];
+    }
+
+    private static function expire(): void
+    {
+        foreach (['job-' => 86400, 'plan-' => 300, 'candidate-' => 3600, 'queue-' => 86400] as $prefix => $age) {
+            foreach (glob(self::DIR . "/$prefix*.json") as $file) {
+                if (filemtime($file) < time() - $age) {
+                    unlink($file);
+                }
+            }
+        }
+    }
+
+    public static function enqueue(string $action, array $request): array
+    {
+        Candidates::init();
+        $id = $request['request_id'] ?? null;
+        $revision = $request['expected_revision'] ?? null;
+        $target = $request['target'] ?? null;
+        if (!is_string($id) || !preg_match(self::UUID, $id) || !is_string($revision)
+            || ($action === 'moveStorage' && (!is_string($target) || !Catalogue::path($target)))
+            || array_diff_key($request, array_flip($action === 'moveStorage'
+                ? ['request_id', 'expected_revision', 'target'] : ['request_id', 'expected_revision']))) {
+            throw new DomainException('invalid_request');
+        }
+        return self::lock('queue', function () use ($action, $id, $revision, $target) {
+            self::ownership();
+            self::expire();
+            $digest = self::digest([$action, $revision, $target]);
+            $job = self::get("job-$id");
+            $response = ['operation_id' => $id, 'result' => $job['result'] ?? 'pending'];
+            if ($job) {
+                if ($job['digest'] !== $digest) {
+                    throw new DomainException('request_conflict');
+                }
+                return $response;
+            }
+            if (Config::snapshot()['revision'] !== $revision) {
+                throw new DomainException('stale');
+            }
+            if ($action !== 'stop' && (self::get('maintenance') || self::get('journal'))) {
+                throw new DomainException('busy');
+            }
+            if (in_array($action, ['start', 'restart', 'moveStorage'], true)
+                && (empty(self::get('active')['generation']) || self::get('restore'))) {
+                throw new DomainException('apply_required');
+            }
+            $nonce = Candidates::nonce();
+            $job = compact('action', 'revision', 'target', 'digest', 'nonce') + ['result' => 'pending'];
+            self::put("job-$id", $job);
+            self::put("queue-$nonce", ['id' => $id]);
+            $result = (new Backend())->configdpRun('alloy enqueue', [$nonce]);
+            if (trim($result) !== 'queued') {
+                throw new \RuntimeException('backend_unavailable');
+            }
+            return $response;
+        });
+    }
+
+    private static function work(string $nonce): string
+    {
+        Candidates::verify($nonce);
+        $id = self::get("queue-$nonce")['id'] ?? '';
+        Candidates::check(preg_match(self::UUID, $id) === 1);
+        $job = self::get("job-$id");
+        Candidates::check($job['nonce'] === $nonce && $job['result'] === 'pending');
+        self::remove("queue-$nonce");
+        try {
+            $job['result'] = self::exclusive(fn() => self::operate($job['action'], $job['revision'], $job['target']));
+        } catch (DomainException) {
+            $job['result'] = 'conflict';
+        } catch (Throwable) {
+            $job['result'] = 'failed';
+        }
+        self::put("job-$id", $job);
+        return $job['result'];
+    }
+
+    private static function exclusive(callable $fn): mixed
+    {
+        return self::lock('maintenance', fn() => self::lock('service', $fn));
+    }
+
+    private static function detach(string $command, string $nonce): void
+    {
+        Candidates::verify($nonce);
+        self::run(['/usr/sbin/daemon', '-f', '/usr/local/bin/php', Candidates::SCRIPTS . '/control.php', $command, $nonce]);
+    }
+
+    public static function control(string $action, string $id): string
+    {
+        Candidates::init();
+        if ($action === 'enqueue') {
+            Candidates::verify($id);
+            Candidates::check((bool)self::get("queue-$id"));
+            self::detach('work', $id);
+            return 'queued';
+        }
+        if ($action === 'work') {
+            return self::work($id);
+        }
+        if ($action === 'status') {
+            return self::running() ? 'running' : 'stopped';
+        }
+        if ($action === 'reconcile') {
+            self::waitForPackages();
+        }
+        return self::exclusive(fn() => match ($action) {
+            'start', 'restart', 'stop', 'recover', 'boot' => self::operate($action),
+            'apply' => self::import(),
+            'install', 'pre-upgrade', 'post-upgrade', 'reconcile', 'rollback', 'pre-deinstall' =>
+                self::package($action, $id),
+            default => throw new DomainException('invalid_action'),
+        });
+    }
+
+    private static function import(): string
+    {
+        self::ownership(true);
+        return self::operate('apply');
+    }
+
+    private static function waitForPackages(): void
+    {
+        $deadline = time() + 600;
+        do {
+            self::command(['/usr/bin/pgrep', '-x', 'pkg|pkg-static'], $exit);
+            if ($exit === 1) {
+                return;
+            }
+            Candidates::check($exit === 0);
+            usleep(500000);
+        } while (time() < $deadline);
+        throw new DomainException('pkg_busy');
+    }
+
+    private static function pair(): string
+    {
+        $binary = Candidates::binary();
+        $runtime = Candidates::read('/usr/local/share/alloy-runtime/upstream.json');
+        $plugin = Candidates::read('/usr/local/share/os-alloy/upstream.json');
+        Candidates::check($runtime['version'] === $plugin['runtime_version']
+            && $binary === $plugin['binary_sha256'] && $binary === $runtime['binary_sha256']);
+        foreach (['os-alloy' => $plugin, 'alloy-runtime' => $runtime] as $name => $release) {
+            $version = self::command(['/usr/local/sbin/pkg', 'query', '%v', $name], $exit);
+            Candidates::check(!$exit && $version === $release['version']);
+        }
+        return $binary;
+    }
+
+    private static function backup(): array
+    {
+        $id = Candidates::nonce();
+        $backup = self::DIR . "/recovery/$id";
+        Candidates::directory(dirname($backup));
+        Candidates::directory($backup);
+        $marker = self::lock('writer', function () use ($id, $backup) {
+            $snapshot = Config::locked(fn() => Config::snapshot());
+            Candidates::check(self::checkReceipt($snapshot) && !self::get('journal'));
+            $pointer = self::get('active');
+            $active = !empty($pointer['generation']) ? $pointer : [];
+            $running = self::running();
+            Candidates::write("$backup/model.json", $snapshot);
+            $marker = compact('id', 'backup', 'active', 'pointer', 'running') + ['phase' => 'upgrading'];
+            self::put('maintenance', $marker);
+            return $marker;
+        });
+        try {
+            Candidates::check(self::stop());
+            self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'backup', $id]);
+        } catch (Throwable $error) {
+            // No package has been replaced when the first pre-hook fails.
+            if (!$marker['running'] || self::running() || self::resume($marker['active'])) {
+                self::remove('maintenance');
+            }
+            throw $error;
+        }
+        return $marker;
+    }
+
+    private static function reconcile(array $marker, bool $rollback): string
+    {
+        try {
+            Candidates::check(self::stopped());
+            if (!$rollback) {
+                Candidates::check(!empty($marker["started"]) && $marker["started"] == ($marker["finished"] ?? []));
+            }
+            $binary = self::pair();
+            $model = Candidates::read($marker['backup'] . '/model.json');
+            $current = Config::locked(fn() => Config::snapshot());
+            if ($rollback) {
+                Candidates::write($marker['backup'] . '/intervening-' . Candidates::nonce() . '.json', $current);
+                self::lock('writer', fn() => Config::locked(function () use ($model, $current) {
+                    Candidates::check(self::digest(Config::snapshot()) === self::digest($current));
+                    Config::restore($model);
+                    $restored = Config::snapshot();
+                    Candidates::check(self::digest($restored) === self::digest($model));
+                    self::receipt($restored);
+                }));
+            } else {
+                Candidates::check(self::checkReceipt($current));
+            }
+            $active = $marker['pointer'];
+            if (!empty($active['generation'])) {
+                Candidates::validateGeneration($active['generation']);
+                if ($active['binary'] !== $binary) {
+                    // Force a full input comparison on the next explicit Apply.
+                    $active['digest'] = '';
+                    $active['binary'] = $binary;
+                }
+            }
+            self::put('active', $active);
+            if ($marker['running']) {
+                Candidates::check(self::resume($active));
+            }
+            self::remove('maintenance');
+            return 'succeeded';
+        } catch (Throwable $error) {
+            $marker['phase'] = 'rollback-required';
+            self::put('maintenance', $marker);
+            self::stop();
+            throw $error;
+        }
+    }
+
+    private static function package(string $action, string $id): string
+    {
+        self::ownership();
+        $marker = self::get('maintenance');
+        if ($action === 'rollback' || $action === 'reconcile') {
+            Candidates::verify($id);
+            Candidates::check(($marker['id'] ?? '') === $id);
+            if ($action === 'rollback') {
+                Candidates::check($marker['phase'] === 'restoring');
+                return self::reconcile($marker, true);
+            }
+            Candidates::check($marker['phase'] === 'upgrading');
+            return self::lock('recovery', fn() => self::reconcile($marker, false));
+        }
+        if (($marker['phase'] ?? '') === 'restoring') {
+            Candidates::check(getenv('ALLOY_RECOVERY_ID') === $marker['id']);
+            return 'succeeded';
+        }
+        if ($action === 'install') {
+            Candidates::check(!$marker && self::stopped());
+            self::remove('active');
+            return 'succeeded';
+        }
+        if ($action === 'pre-deinstall') {
+            Candidates::check(!$marker && self::stop());
+            self::remove('active');
+            return 'succeeded';
+        }
+        if (!$marker && $action === 'pre-upgrade') {
+            $marker = self::backup();
+        }
+        Candidates::check(($marker['phase'] ?? '') === 'upgrading');
+        $name = getenv('PKG_NAME');
+        Candidates::check(in_array($name, ['os-alloy', 'alloy-runtime'], true));
+        if ($action === 'pre-upgrade') {
+            Candidates::check(empty($marker['started'][$name]));
+            $marker['started'][$name] = true;
+            self::put('maintenance', $marker);
+        } else {
+            Candidates::check(!empty($marker['started'][$name]));
+            $marker['finished'][$name] = true;
+            $scheduled = !empty($marker['scheduled']);
+            $marker['scheduled'] = true;
+            self::put('maintenance', $marker);
+            if (!$scheduled) {
+                self::detach('reconcile', $marker['id']);
+            }
+        }
+        return 'succeeded';
+    }
+
+    private static function move(array $before, array $active, string $target): string
+    {
+        $old = $before['alloy']['general']['storage'];
+        $state = $before['state'];
+        $prior = self::get('state-' . $state);
+        if (!$before['alloy']['general']['enabled'] || !Catalogue::path($target)
+            || str_starts_with("$old/", "$target/") || str_starts_with("$target/", "$old/")
+            || ($prior['storage'] ?? '') !== $active['storage'] || self::statePath($before) !== $active['storage']
+            || $prior['identity'] !== self::identity($before['alloy'])
+            || (file_exists($target) && (!is_dir($target) || scandir($target) !== ['.', '..']))) {
+            throw new DomainException('unsafe_move');
+        }
+        self::storageRoot($target);
+        $snapshot = $before;
+        $snapshot['alloy']['general']['storage'] = $target;
+        return self::apply($snapshot, false, compact('target', 'before', 'prior'));
+    }
+
+    private static function inventory(string $dir): array
+    {
+        Candidates::check(realpath($dir) === $dir && is_dir($dir));
+        $files = [];
+        $entries = new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS);
+        foreach (new \RecursiveIteratorIterator($entries, \RecursiveIteratorIterator::SELF_FIRST) as $entry) {
+            Candidates::check(!$entry->isLink() && ($entry->isFile() || $entry->isDir()));
+            $name = substr($entry->getPathname(), strlen($dir));
+            $digest = $entry->isFile() ? hash_file('sha256', $entry->getPathname()) : null;
+            Candidates::check($digest !== false);
+            $files[$name] = [$digest, $entry->getPerms() & 0777, $entry->getSize()];
+        }
+        ksort($files);
+        return $files;
+    }
+
+    private static function copyStorage(array $transaction): array
+    {
+        $move = $transaction['move'];
+        $before = $move['before'];
+        $old = $move['prior']['storage'];
+        $new = $transaction['new']['storage'];
+        $user = $transaction['new']['user'];
+        // Keep the original stopped tree as the rollback snapshot. Never merge queues.
+        $inventory = self::inventory($old);
+        Candidates::check(disk_free_space($move['target']) > array_sum(array_column($inventory, 2)));
+        Candidates::check(!file_exists($new) && !is_link($new));
+        self::run(['/bin/cp', '-Rp', $old, $new]);
+        Candidates::check(self::inventory($new) === $inventory);
+        self::run(['/usr/sbin/chown', '-R', $user . ($user === 'root' ? ':wheel' : ':alloy'), $new]);
+        Candidates::sync($move['target']);
+        $record = ['storage' => $new, 'identity' => $move['prior']['identity'], 'user' => $user];
+        self::put('state-' . $before['state'], $record);
+        return self::lock('writer', fn() => Config::locked(function () use ($before, $move) {
+            Candidates::check(self::digest(Config::snapshot()) === self::digest($before));
+            $after = Config::move($move['target']);
+            self::receipt($after);
+            return $after;
+        }));
+    }
+
+    private static function undoMove(array $transaction): void
+    {
+        $move = $transaction['move'];
+        $before = $move['before'];
+        self::lock('writer', fn() => Config::locked(function () use ($move, $before) {
+            $snapshot = Config::snapshot();
+            if ($snapshot['alloy']['general']['storage'] === $move['target']) {
+                $expected = $before;
+                $expected['alloy']['general']['storage'] = $move['target'];
+                $expected['revision'] = $snapshot['revision'];
+                Candidates::check(self::digest($expected) === self::digest($snapshot));
+                Config::restore($before);
+                self::receipt(Config::snapshot());
+            }
+            self::put('state-' . $before['state'], $move['prior']);
+        }));
     }
 }
