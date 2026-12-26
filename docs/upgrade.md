@@ -6,10 +6,8 @@ reader: operator
 
 # Upgrade and recover the Alloy packages
 
-Use one `pkg` transaction for the plugin and its matching runtime. You can
-upgrade directly from `os-alloy` 1.0.0 to 1.0.0_4 after retaining the old pair.
-This path was tested with both stopped and running collectors. The upstream
-Alloy version stays at 1.23.0.
+Use one `pkg` transaction for the plugin and its matching runtime. Retain the
+installed pair before upgrading.
 
 ## Prepare for a pause in collection
 
@@ -82,10 +80,9 @@ version suffixes and the installed files before continuing.
 If you installed from local files, [set up trust for the feed](distribution.md#verify-and-install-the-trust-files)
 first. [Refresh and check the signed catalogue](distribution.md#check-the-signed-catalogue)
 before every upgrade. Stop if either version differs from the release you
-intend to install. This example targets
-[v1.0.0_4](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_4).
-For another release, use that release's tag, independently verified manifest
-digest and exact package filenames in the block below.
+intend to install. Replace `<release-tag>` and `<manifest-sha256>` below with
+the matching [release](https://github.com/rknightion/opnsense-plugin-alloy/releases)
+tag and its independently verified manifest digest.
 
 Run the blocks in order in the same root `sh` shell. The first fetches both
 packages through the signed catalogue and places the release manifest beside
@@ -98,15 +95,15 @@ work=$(mktemp -d /root/alloy-upgrade.XXXXXX)
     umask 077
     cd "${work:?}"
     repos=/usr/local/etc/pkg/alloy-repos
-    release=https://github.com/rknightion/opnsense-plugin-alloy/releases/download/v1.0.0_4
+    release='https://github.com/rknightion/opnsense-plugin-alloy/releases/download/<release-tag>'
     mkdir cache
     pkg -R "$repos" -o PKG_CACHEDIR="$work/cache" fetch -U -y -r Alloy \
         -o "$work/target" alloy-runtime os-alloy
     cd target/All
     fetch "$release/manifest.json"
-    digest=7445d83978c6584523d99091f328366576e5a4d35a318497cdc148de779cd974
+    digest='<manifest-sha256>'
     test "$(sha256 -q manifest.json)" = "$digest"
-    sha256 alloy-runtime-1.23.0_4.pkg os-alloy-1.0.0_4.pkg
+    sha256 alloy-runtime-1.23.0_5.pkg os-alloy-1.0.0_5.pkg
     echo "Staged in $work/target/All"
 )
 ```
