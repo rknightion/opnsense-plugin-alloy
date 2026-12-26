@@ -281,7 +281,7 @@ Proof: standalone renderer fixtures validated by actual Alloy, Fleet suppression
 
 ### 4. Service transactions and lifecycle
 
-Implemented with the native service widget limited to status. Changes require the full-admin plugin API. The hook sources use the suffixes `.pre` and `.post` to distinguish pre-install, post-install, pre-deinstall and post-deinstall.
+The installer chooses a free service UID and GID below 2000. OPNsense account synchronisation removes unconfigured accounts in the managed range, including automatically allocated groups. The native service widget is limited to status. Changes require the full-admin plugin API. The hook sources use the suffixes `.pre` and `.post` to distinguish pre-install, post-install, pre-deinstall and post-deinstall.
 
 Add `src/opnsense/mvc/app/library/OPNsense/Alloy/Runtime.php`, `src/etc/rc.d/alloy`, `src/etc/inc/plugins.inc.d/alloy.inc` for service and log registration, `src/etc/rc.syshook.d/start/50-alloy` and `src/opnsense/mvc/app/controllers/OPNsense/Alloy/Api/ServiceController.php`. Extend step 3's launcher, control and actions with the service operations. Add `tests/lab/lifecycle.php` to interrupt each journal phase and assert pointer, process identity, saved/active revision and reported status.
 

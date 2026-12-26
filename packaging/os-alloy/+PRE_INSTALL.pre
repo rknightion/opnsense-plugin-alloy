@@ -31,9 +31,23 @@ if [ "$(sha256 -q /usr/local/bin/alloy)" != '%%BINARY_SHA256%%' ] ||
     exit 1
 fi
 
-pw groupshow alloy >/dev/null 2>&1 || pw groupadd alloy
-pw usershow alloy >/dev/null 2>&1 || pw useradd alloy -g alloy -d /nonexistent -s /usr/sbin/nologin -w no
-if [ "$(id -u alloy)" = 0 ] || [ "$(id -Gn alloy)" != alloy ] ||
+# OPNsense local_sync_accounts removes unconfigured IDs from 2000 to 65000.
+# pw's automatic group selection can fall inside that range on a busy appliance.
+if ! pw groupshow alloy >/dev/null 2>&1 && ! pw usershow alloy >/dev/null 2>&1; then
+    number=1001
+    while pw groupshow -g "$number" >/dev/null 2>&1 || pw usershow -u "$number" >/dev/null 2>&1; do
+        number=$((number + 1))
+        if [ "$number" -ge 2000 ]; then
+            echo "No free Alloy service ID below the OPNsense account range" >&2
+            exit 1
+        fi
+    done
+    pw groupadd alloy -g "$number"
+    pw useradd alloy -u "$number" -g alloy -d /nonexistent -s /usr/sbin/nologin -w no
+fi
+if ! pw groupshow alloy >/dev/null 2>&1 || ! pw usershow alloy >/dev/null 2>&1 ||
+    [ "$(id -u alloy)" -eq 0 ] || [ "$(id -u alloy)" -ge 2000 ] ||
+    [ "$(id -g alloy)" -eq 0 ] || [ "$(id -g alloy)" -ge 2000 ] || [ "$(id -Gn alloy)" != alloy ] ||
     [ "$(pw usershow alloy | awk -F: '{print $(NF-1) ":" $NF}')" != /nonexistent:/usr/sbin/nologin ]; then
     echo "Existing Alloy account is incompatible" >&2
     exit 1

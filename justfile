@@ -90,3 +90,10 @@ lab-lifecycle:
 [group('lab')]
 lab-api:
     php -d allow_url_fopen=1 tests/lab/api_secrets.php --disposable-guest
+
+# Prove firmware account sync and restore on the rebooted acceptance guest.
+[group('lab')]
+lab-restore:
+    test "$(id -u alloy)" -gt 0 && test "$(id -u alloy)" -lt 2000
+    test "$(id -gn alloy)" = alloy && test "$(id -g alloy)" -lt 2000
+    php tests/lab/restore.php --disposable-guest
