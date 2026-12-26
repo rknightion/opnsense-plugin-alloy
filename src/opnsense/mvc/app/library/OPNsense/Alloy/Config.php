@@ -148,10 +148,9 @@ final class Config
         throw new InvalidArgumentException('certificate');
     }
 
-    public static function checkTrust(array $model): void
+    public static function checkTrust(array $model, array $names): void
     {
         if ($model['general']['mode'] === 'fleet') {
-            $names = array_keys(Renderer::render($model)['environment']);
             Catalogue::check(Settings::trust($model, $names) === $model['fleet']['trust'], 'fleet.acknowledgement_required');
         }
     }
@@ -183,6 +182,7 @@ final class Config
     public static function submit(string $action, array $request): array
     {
         Catalogue::check(in_array($action, ['set', 'validate', 'preview', 'blocks'], true), 'request');
+        Catalogue::check($action === 'set' || !array_key_exists('plan_if_required', $request), 'request');
         $prior = self::locked(fn() => self::snapshot());
         $review = in_array($action, ['preview', 'blocks'], true);
         [$draft, $result] = Settings::edit($prior, $request, $review);
@@ -190,7 +190,9 @@ final class Config
             return $result;
         }
         $enabled = $draft['alloy']['general']['enabled'];
-        $dependencies = $enabled ? Candidates::dependencies($draft) : null;
+        // Only a write needs to pin the binary and certificate inputs across
+        // validation. Always read them again under the writer and config locks.
+        $dependencies = $enabled && $action === 'set' ? Candidates::dependencies($draft) : null;
         if ($enabled) {
             Candidates::validate($draft);
         }
@@ -202,11 +204,21 @@ final class Config
                 if (self::snapshot() !== $prior || ($dependencies !== null && Candidates::dependencies($draft) !== $dependencies)) {
                     throw new DomainException('stale_revision');
                 }
+                if ($request['plan_if_required'] ?? false) {
+                    $plan = Runtime::plan($prior, $draft);
+                    if ($plan) {
+                        return $plan;
+                    }
+                }
                 $draft['state'] = Runtime::select($prior, $draft, $request['state_plan'] ?? null, $request['state_action'] ?? null);
                 $draft['revision'] = self::revision();
                 self::restore($draft);
                 return $draft;
             });
+            if (isset($saved['state_plan'])) {
+                return ['result' => 'state_required', 'revision' => $prior['revision'],
+                    'validated' => $draft['alloy']['general']['enabled']] + $saved;
+            }
             $actual = self::locked(fn() => self::snapshot());
             if ($actual !== $saved) {
                 throw new RuntimeException('save_mismatch');

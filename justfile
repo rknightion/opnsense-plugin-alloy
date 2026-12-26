@@ -40,6 +40,7 @@ test:
     php tests/state_allocation.php
     php tests/probe_tls.php
     php tests/service_queue.php
+    php tests/settings_submit.php
     php tests/telemetry.php
     php tests/ui.php
     node --input-type=module --check < src/opnsense/www/js/alloy-status.js

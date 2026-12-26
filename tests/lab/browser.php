@@ -73,7 +73,12 @@ function browserRequest(array $before, string $argument, Closure $call): array
     $request = json_decode(base64_decode($argument, true), true, 32, JSON_THROW_ON_ERROR);
     $action = $request['action'] ?? '';
     $body = $request['body'] ?? [];
-    verifyApi(in_array($action, ['validate', 'set'], true) && array_keys($body) === ['expected_revision', 'alloy', 'clear']
+    $keys = ['expected_revision', 'alloy', 'clear'];
+    if ($action === 'set') {
+        $keys[] = 'plan_if_required';
+        verifyApi(($body['plan_if_required'] ?? null) === true, 'Expected conditional state planning on Save');
+    }
+    verifyApi(in_array($action, ['validate', 'set'], true) && array_keys($body) === $keys
         && $body['clear'] === [], 'Unexpected browser action');
     $expected = $before['alloy'];
     $expected['general']['stability'] = 'public-preview';
@@ -82,7 +87,8 @@ function browserRequest(array $before, string $argument, Closure $call): array
     verifyApi(orderedModel($candidate['alloy']) === orderedModel($expected), 'Browser sent unexpected settings');
     if ($action === 'validate') {
         $validate = $call('validate', $body);
-        verifyApi($validate['result'] === 'ok' && !isset($validate['state_plan']), 'Unexpected validation result');
+        verifyApi($validate['result'] === 'ok' && $validate['validated'] === true && !isset($validate['state_plan']),
+            'Unexpected validation result');
         return compact('validate');
     }
     try {

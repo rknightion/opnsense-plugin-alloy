@@ -108,11 +108,15 @@ final class Settings
 
     public static function edit(array $snapshot, array $request, bool $review): array
     {
-        $keys = ['expected_revision', 'alloy', 'clear', 'acknowledge_fleet', 'state_plan', 'state_action'];
+        $keys = ['expected_revision', 'alloy', 'clear', 'acknowledge_fleet', 'state_plan', 'state_action', 'plan_if_required'];
         Catalogue::check(!array_diff_key($request, array_flip($keys)) && is_string($request['expected_revision'] ?? null)
             && is_array($request['alloy'] ?? null) && is_array($request['clear'] ?? [])
             && is_bool($request['acknowledge_fleet'] ?? false) && is_string($request['state_plan'] ?? '')
             && is_string($request['state_action'] ?? ''), 'request');
+        if (array_key_exists('plan_if_required', $request)) {
+            Catalogue::check(is_bool($request['plan_if_required']) && !array_key_exists('state_plan', $request)
+                && !array_key_exists('state_action', $request), 'request');
+        }
         if ($snapshot['revision'] !== $request['expected_revision']) {
             throw new DomainException('stale_revision');
         }

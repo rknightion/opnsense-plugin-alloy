@@ -1,22 +1,23 @@
 <form>
     <field>
         <id>logs.enabled</id>
-        <label>Enabled</label>
+        <label>Enable logs</label>
         <type>checkbox</type>
     </field>
     <field>
         <id>logs.url</id>
-        <label>Destination URL</label>
+        <label>Loki push URL</label>
         <type>text</type>
     </field>
     <field>
         <id>logs.username</id>
-        <label>Username</label>
+        <label>Logs username</label>
         <type>text</type>
+        <help>For Grafana Cloud, use the Loki instance ID.</help>
     </field>
     <field>
         <id>logs.token</id>
-        <label>Write token</label>
+        <label>Logs write token</label>
         <type>password</type>
     </field>
     <field>

@@ -182,7 +182,10 @@ final class Candidates
         self::check(!is_link($file) && filemtime($file) >= time() - 60 && rename($file, "$file.claim"));
         try {
             $snapshot = self::read("$file.claim");
-            self::prepare($snapshot, $id, '', $position);
+            // Validation discards its generation. Only Apply needs a digest
+            // for pinning and starting a generation after the validator exits.
+            self::stage($snapshot, $id, '');
+            self::validateGeneration($id, $position);
             return 'valid';
         } catch (InvalidArgumentException $e) {
             return $e->getMessage() === 'unreadable_source' ? 'unreadable_source' : 'invalid_configuration' . ($position ?? '');
@@ -208,14 +211,14 @@ final class Candidates
     }
 
     /** Stage immutable inputs. Only an Apply transaction may promote them. */
-    public static function prepare(array $snapshot, string $id, string $storage, ?string &$position = null): array
+    private static function stage(array $snapshot, string $id, string $storage): array
     {
         self::verify($id);
         $model = $snapshot['alloy'];
         $g = $model['general'];
         self::check(in_array($g['user'], ['root', 'alloy'], true));
         $rendered = Renderer::render($model);
-        Config::checkTrust($model);
+        Config::checkTrust($model, array_keys($rendered['environment']));
         $private = self::PRIVATE_DIR . "/$id";
         $public = self::PUBLIC_DIR . "/$id";
         self::check(!file_exists($private) && !file_exists($public));
@@ -250,11 +253,17 @@ final class Candidates
         self::write("$private/runtime.json", $runtime);
         self::write("$private/environment.json", $environment);
         self::write("$private/snapshot.json", $snapshot);
+        return [$runtime, $files, $environment, $certs];
+    }
+
+    public static function prepare(array $snapshot, string $id, string $storage, ?string &$position = null): array
+    {
+        [$runtime, $files, $environment, $certs] = self::stage($snapshot, $id, $storage);
         $binary = self::binary();
         self::validateGeneration($id, $position);
         return [
             'generation' => $id, 'revision' => $snapshot['revision'], 'storage' => $storage,
-            'binary' => $binary, 'user' => $g['user'], 'timeout' => $runtime['timeout'],
+            'binary' => $binary, 'user' => $runtime['user'], 'timeout' => $runtime['timeout'],
             'dependencies' => hash('sha256', serialize([$binary, $certs])),
             'digest' => hash('sha256', serialize([$binary, $runtime, $files, $environment])),
         ];

@@ -9,6 +9,7 @@
         <label>Configuration mode</label>
         <type>dropdown</type>
         <style>form-control</style>
+        <help>Fleet manages pipelines remotely. Local builds pipelines here. Switching modes retains inactive settings.</help>
     </field>
     <field>
         <id>general.stability</id>

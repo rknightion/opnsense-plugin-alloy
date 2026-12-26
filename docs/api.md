@@ -17,6 +17,8 @@ Post JSON to `/api/alloy/settings/blocks`, `preview`, `validate` or `set` using 
 
 Validate returns `validated=true` when Alloy checked the enabled draft. Disabled drafts return `validated=false` after the settings checks. On HTTP 422 the stable `message` may include a separate `field` that identifies the form control, row or block. Fragment positions use a one-based `line` and UTF-8 byte `column` within the submitted row. The response omits diagnostic text and submitted values.
 
+For an ordinary save, POST `set` with `plan_if_required: true`. Supply neither `state_plan` nor `state_action` on this first call. With a required decision, HTTP 200 returns `result=state_required`, the unchanged revision, `validated`, `state_plan` and `state_actions`. No settings were written. Review the choices, then submit the same edit with the returned plan and chosen action, omitting `plan_if_required`. After expiry, validate the edit again. Existing callers can continue to Validate before Set.
+
 Only Set writes settings. It returns `result=saved` and the new revision. Apply that revision separately. Validate and Set run the packaged validator for enabled drafts. Preview and Blocks also accept incomplete drafts. Preview omits custom bodies. The settings response includes custom text so the administrator can edit it. Keep credentials out of custom text.
 
 Omitted settings retain their value. Labels, lists and attributes replace the whole map or list. Rows in environment, arguments, targets, files and customisations use lower-case UUID keys. Send a partial row to edit it, or null to delete the row. Remove dependent customisations with a deleted source. Disabling a source keeps its customisations.

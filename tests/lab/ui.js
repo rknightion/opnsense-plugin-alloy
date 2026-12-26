@@ -12,6 +12,7 @@
     let saved = fixture.get;
     const targetId = '33333333-3333-4333-8333-333333333333';
     const blockId = '44444444-4444-4444-8444-444444444444';
+    const linkedId = '55555555-5555-4555-8555-555555555555';
     saved.alloy.fleet.attributes = {'site=zone': 'west'};
     saved.alloy.metrics.labels = {job: 'first\nother=second'};
     let job;
@@ -72,15 +73,31 @@
         check(Array.isArray(body.clear) && typeof general.enabled === 'boolean' && typeof general.port === 'number'
             && typeof general.sampling_fraction === 'number' && !('trust' in fleet), 'Wrong draft types');
         const blocks = fixture[general.mode];
+        check(route === 'settings/set' || !('plan_if_required' in body), 'Save option leaked into a read request');
         if (route === 'settings/blocks') return {result: 'ok', blocks, exposed: saved.exposed};
         if (route === 'settings/preview') return {result: 'ok', preview: '<b>example</b>'};
+        check(['settings/validate', 'settings/set'].includes(route), 'Unexpected settings action');
+        if (general.enabled && general.mode === 'fleet') {
+            check(body.acknowledge_fleet === true, 'Fleet confirmation missing');
+        }
+        if (invalid) return Promise.reject({status: 422, responseJSON: invalid});
+        const ordinary = general.mode === 'fleet' && saved.revision.startsWith('1111');
         if (route === 'settings/validate') {
-            if (general.enabled && general.mode === 'fleet') {
-                check(body.acknowledge_fleet === true, 'Fleet confirmation missing');
-            }
-            if (invalid) return Promise.reject({status: 422, responseJSON: invalid});
+            if (ordinary) return {result: 'ok', validated: general.enabled, blocks};
             return {result: 'ok', validated: general.enabled, state_plan: 'synthetic', state_actions: ['fresh'], blocks};
         }
+        if (ordinary) {
+            check(!('state_plan' in body) && !('state_action' in body) && !('token' in fleet),
+                'Ordinary edit included a state decision or secret');
+            saved = {...saved, revision: '66666666-6666-4666-8666-666666666666', alloy: copy(body.alloy)};
+            return {result: 'saved', revision: saved.revision};
+        }
+        if (body.plan_if_required === true) {
+            check(!('state_plan' in body) && !('state_action' in body), 'Combined planning with a decision');
+            return {result: 'state_required', revision: saved.revision, validated: general.enabled,
+                state_plan: 'synthetic', state_actions: ['fresh']};
+        }
+        check(!('plan_if_required' in body), 'State confirmation requested another plan');
         if (route === 'settings/set' && !general.enabled) {
             check(general.mode === 'local' && body.state_plan === 'synthetic'
                 && body.state_action === 'fresh', 'Disabled save bypassed the state decision');
@@ -88,6 +105,7 @@
             // The API permits sparse rows. Loading them must leave inherited settings intact.
             saved.alloy.metrics.targets[targetId] = {address: 'localhost:9100'};
             saved.alloy.customisations[blockId] = {target: 'local.additional', text: '// synthetic'};
+            saved.alloy.customisations[linkedId] = {target: 'metrics.targets.' + targetId + '.scrape', text: '// linked'};
             return {result: 'saved', revision: saved.revision};
         }
         check(route === 'settings/set' && body.state_plan === 'synthetic' && body.state_action === 'fresh'
@@ -135,6 +153,12 @@
         const message = () => element('alloy-operation').textContent;
         const applies = () => requests.filter(r => r.route === 'service/apply').length;
         const before = applies();
+        const statusCalls = () => requests.filter(r => r.route === 'service/status').length;
+        const initialStatus = statusCalls();
+        refresh.click();
+        refresh.click();
+        await tick();
+        check(statusCalls() === initialStatus + 1 && !refresh.disabled, 'Concurrent status refreshes were not coalesced');
         nextJob = {result: 'pending'};
         lostReply = true;
         await click(apply);
@@ -182,6 +206,101 @@
         job = null;
     }
 
+    async function onboarding() {
+        const key = value => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+            key: value, bubbles: true, cancelable: true
+        }));
+        const service = query('[role=tab][aria-controls=alloy-general]');
+        check(service && element('alloy-setup')?.open, 'First-run setup or keyboard tabs missing');
+        const count = requests.length;
+        service.focus();
+        key('ArrowLeft');
+        const preview = document.activeElement;
+        check(preview.getAttribute('aria-controls') === 'alloy-preview' && preview.tabIndex === 0 && requests.length === count,
+            'Moving tab focus should not load the preview');
+        key('Enter');
+        await tick();
+        await idle();
+        check(preview.getAttribute('aria-selected') === 'true' && preview.tabIndex === 0 && service.tabIndex === -1
+            && element('alloy-preview').getAttribute('aria-labelledby') === preview.id && last().route === 'settings/preview',
+            'Keyboard activation did not synchronise the preview tab');
+        await click(element('alloy-render'));
+        check(document.activeElement === element('alloy-document') && element('alloy-document').tabIndex === 0,
+            'Keyboard cannot read and scroll the refreshed preview');
+        preview.focus();
+        key('Home');
+        key(' ');
+        check(document.activeElement === service && service.getAttribute('aria-selected') === 'true', 'Service tab unreachable');
+        await click(query('[data-required="fleet.id"]'));
+        check(document.activeElement === element('fleet.id') && element('alloy-fleet').classList.contains('active'),
+            'Missing collector ID link did not reveal the input');
+        edit(element('fleet.id'), 'preserved');
+        await click(query('[data-setup="local"]'));
+        check(document.activeElement === element('metrics.enabled') && element('fleet.id').matches(':disabled'),
+            'Local setup did not select its mode');
+        await click(element('logs.enabled'));
+        await click(query('[data-required="logs.sources"]'));
+        check(document.activeElement === query('[data-add="logs.files"]'), 'Missing source link failed');
+        await click(element('logs.enabled'));
+        await click(query('[data-setup="fleet"]'));
+        check(document.activeElement === element('fleet.url') && element('fleet.id').value === 'preserved'
+            && !requests.some(r => r.route === 'settings/set'), 'Mode guidance lost inactive settings or saved changes');
+    }
+
+    async function expiry() {
+        const now = Date.now;
+        const calls = requests.length;
+        edit(element('alloy-decision'), 'fresh');
+        try {
+            Date.now = () => now() + 250000;
+            document.dispatchEvent(new Event('visibilitychange'));
+            check(/minute/i.test(element('alloy-expiry').textContent), 'No state expiry warning');
+            Date.now = () => now() + 301000;
+            await click(element('alloy-save'));
+            check(element('alloy-save').disabled && !element('alloy-decision').value && requests.length === calls
+                && /validate again/i.test(element('alloy-expiry').textContent), 'Expired state decision submitted');
+        } finally {
+            Date.now = now;
+        }
+        await click(element('alloy-validate'));
+        check(last().route === 'settings/validate' && !element('alloy-save').disabled && !element('alloy-decision').value
+            && document.activeElement === element('alloy-decision'), 'Revalidation reused an expired decision');
+    }
+
+    async function undo() {
+        const row = query('[data-rows="logs.files"] [data-id]');
+        const path = row.querySelector('[data-key=path]');
+        check(document.activeElement === path && element(row.getAttribute('aria-labelledby')).textContent === 'Log file 1'
+            && !row.textContent.includes(row.dataset.id), 'New log row missing its label or focus');
+        edit(path, '/var/log/example.log');
+        await click(row.querySelector('[data-remove]'));
+        check(!row.isConnected && document.activeElement === element('alloy-undo')
+            && /log file 1/i.test(element('alloy-undo').textContent), 'Removed row lacks an accessible undo');
+        await click(element('alloy-undo'));
+        check(document.activeElement === path && path.value === '/var/log/example.log' && element('alloy-undo').hidden,
+            'Undo lost unsaved content or focus');
+    }
+
+    async function linkedRemoval() {
+        const target = query('[data-id="' + targetId + '"]');
+        const remove = target.querySelector('[data-remove]');
+        const linked = query('[data-id="' + linkedId + '"]');
+        check(!linked.textContent.includes(targetId) && linked.textContent.includes('Scrape target 1'),
+            'Linked block did not identify its source');
+        window.confirm = () => false;
+        await click(remove);
+        check(target.isConnected && linked.isConnected, 'Cancellation discarded a source');
+        window.confirm = () => true;
+        await click(remove);
+        await click(element('alloy-render'));
+        const draft = last().body.alloy;
+        check(draft.metrics.targets[targetId] === null && draft.customisations[linkedId] === null
+            && draft.customisations[blockId]?.text === '// synthetic', 'Source removal left a dangling block or removed unrelated data');
+        await click(element('alloy-undo'));
+        check(target.isConnected && linked.isConnected && document.activeElement === target.querySelector('[data-key=address]'),
+            'Undo failed to restore a linked addition');
+    }
+
     async function exercise() {
         await idle();
         check(last().route === 'settings/blocks' && last().body.expected_revision === '0'
@@ -192,6 +311,7 @@
             && last().body.alloy.metrics.labels.job === 'first\nother=second', 'Map round trip changed an API value');
         check(element('metrics.enabled').matches(':disabled') && element('alloy-status').textContent.includes('stopped'),
             'Fleet isolation or stopped-service editing');
+        await onboarding();
         await click(element('general.enabled'));
         edit(element('fleet.id'), 'fixture');
         edit(element('fleet.username'), 'example');
@@ -207,11 +327,24 @@
         await click(element('alloy-validate'));
         await click(element('alloy-ack'));
         await click(element('alloy-validate'));
-        check(!element('alloy-plan').hidden && !element('alloy-decision').value, 'State decision preselected');
+        check(last().route === 'settings/validate' && !element('alloy-plan').hidden && !element('alloy-decision').value,
+            'Explicit validation did not request a state decision');
+        await expiry();
         edit(element('alloy-decision'), 'fresh');
         await click(element('alloy-save'));
         check(element('fleet.token').type === 'password' && element('fleet.token').value === ''
             && !('token' in last().body.alloy.fleet) && !job, 'Save applied the service or retained the typed token');
+
+        edit(element('general.log_level'), 'debug');
+        await click(element('alloy-save'));
+        check(!element('alloy-trust').hidden && !element('alloy-ack').checked, 'Save bypassed Fleet review');
+        await click(element('alloy-ack'));
+        const start = requests.length;
+        await click(element('alloy-save'));
+        const submits = requests.slice(start).filter(r => ['settings/validate', 'settings/set'].includes(r.route));
+        check(submits.map(r => r.route).join() === 'settings/set' && submits[0].body.plan_if_required === true
+            && saved.revision.startsWith('6666') && element('general.log_level').value === 'debug',
+            'Expected one opted-in set for an ordinary save, got ' + submits.map(r => r.route).join());
 
         window.confirm = () => true;
         edit(element('alloy-storage'), '/var/db/fixture');
@@ -232,6 +365,7 @@
         edit(query('[data-rows="arguments"] select'), 'cluster.enabled');
         await click(query('[data-rows="arguments"] input'));
         await click(query('[data-add="logs.files"]'));
+        await undo();
         await click(element('alloy-render'));
         const draft = last().body;
         check(draft.clear.join() === 'fleet.token' && Object.values(draft.alloy.arguments)[0].value === true
@@ -243,11 +377,16 @@
         check(document.activeElement === element('general.port') && element('alloy-general').classList.contains('active')
             && element('alloy-feedback').textContent.includes('65535'), 'Validation did not reveal the faulty port');
         invalid = null;
+        const prior = saved.revision;
         await click(element('alloy-save'));
-        check(!element('alloy-plan').hidden && last().route === 'settings/validate'
-            && !last().body.alloy.general.enabled, 'Disabled mode switch did not request a state decision');
+        check(!element('alloy-plan').hidden && !element('alloy-decision').value && last().route === 'settings/set'
+            && last().body.plan_if_required === true && !last().body.alloy.general.enabled
+            && saved.revision === prior, 'Disabled mode switch did not request a state decision');
         check(/disabled/i.test(element('alloy-feedback').textContent)
             && !/configuration validated/i.test(element('alloy-feedback').textContent), 'Disabled draft implied Alloy validation');
+        const decisions = requests.length;
+        await click(element('alloy-save'));
+        check(requests.length === decisions && saved.revision === prior, 'Submitted an unconfirmed state choice');
         edit(element('alloy-decision'), 'fresh');
         await click(element('alloy-save'));
         check(!element('general.enabled').checked && element('alloy-saved').textContent === saved.revision
@@ -258,11 +397,12 @@
         edit(query('[data-id="' + targetId + '"] [data-key=interval]'), '15s');
         await click(element('alloy-render'));
         check(last().body.alloy.metrics.targets[targetId].interval === '15s', 'Target override lost');
+        await linkedRemoval();
         await click(element('general.enabled'));
         invalid = {message: 'invalid_configuration', field: 'base.logging'};
-        await click(element('alloy-validate'));
+        await click(element('alloy-save'));
         check(document.activeElement === element('advanced.target') && element('advanced.target').value === 'base.logging',
-            'Generated block diagnostic did not select its block');
+            'Save diagnostic did not select its generated block');
         const text = query('[data-id="' + blockId + '"] [data-key=text]');
         edit(text, '// ☃\n😀x!');
         invalid = {message: 'invalid_configuration', field: 'customisations.' + blockId + '.text', line: 2, column: 6};
@@ -284,7 +424,7 @@
             && !element('alloy-feedback').textContent.includes('SYNTHETIC'), 'Local map error echoed draft text');
         if (failure) throw failure;
         proof.dataset.result = 'passed';
-        proof.textContent = 'Passed: defaults, trust, state, secrets, service actions, recovery, local blocks, typed rows, preview, disabled drafts and validation hints';
+        proof.textContent = 'Passed onboarding, keyboard tabs, single-request save, state expiry, trust, service recovery, linked row undo, typed rows, preview, disabled drafts and validation hints';
     }
 
     $(function () { exercise().catch(fail); });
