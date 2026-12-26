@@ -202,7 +202,7 @@ Successful reconciliation removes it. If the marker exists, confirm the ID
 matches the final directory name under
 `/var/db/alloy-plugin/private/recovery/`. If the phase is `upgrading` or
 `restoring`, establish whether the work is still in progress. If the first
-backup failed with `upgrading` and `started=0`, follow
+hook failed or was interrupted with `upgrading` and `started=0`, follow
 [Release an unstarted upgrade](#release-an-unstarted-upgrade). If you need
 rollback and the record or matching snapshot is missing, preserve the files and use your
 [independent stopped backup](operations.md#restoring-a-stopped-collector-backup).
@@ -234,8 +234,9 @@ a restart.
 
 ### Release an unstarted upgrade
 
-Use this only when the first package hook failed before authorising either
-replacement. A retry cannot use the incomplete backup. Wait for `pkg` to exit.
+Use this only when the first package hook failed or was interrupted before
+authorising either replacement. A retry cannot continue this operation, even
+if the backup completed. Wait for `pkg` to exit.
 Keep the original maintenance record and recovery files. Check the installed
 versions against your baseline, then stop Alloy with `service alloy stop` if
 necessary. Do not interrupt an active package transaction.
@@ -253,7 +254,7 @@ php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php abort-backup VERIFIED
 The helper checks the operation, locks, processes, installed versions and
 package checksums. It refuses if replacement may have started. Success
 removes the maintenance marker and that plan’s staged files. Alloy stays
-stopped. Its queue, saved settings and partial backup remain in place.
+stopped. Its queue, saved settings and backup files remain in place.
 Correct the original failure, such as insufficient space, and restart Alloy
 if it was running. Confirm delivery before preparing a fresh upgrade plan.
 On refusal, preserve the records and follow the recovery procedure above.
