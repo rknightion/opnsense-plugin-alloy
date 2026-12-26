@@ -8,18 +8,19 @@ Run `just check` with PHP 8.5, Node.js and just. The tests exercise Fleet suppre
 
 ## Native qualification
 
-The [qualification log](qualification.md) records the observed results and package digests for the development builds.
+The [qualification log](qualification.md) records the observed results and package digests for the published pair and development builds.
 
 Use `just verify-runtime /path/to/alloy-freebsd-amd64.zip` to check both upstream
 digests locally. In a **clean disposable FreeBSD 15.1 amd64 guest** with bash,
 just, PHP 8.5, pkg and root certificates, run `just package-runtime` as root.
-Run `just package-plugin` to build the matching OPNsense service package. Pass the archive path to the runtime task to build offline. Build the second package using
-`PKG_REVISION=1 just package-runtime` with the same source. Then run `just native-test`. This
+Run `just package-plugin` to build the matching OPNsense service package. Pass the archive path to the runtime task to build offline. Build a throwaway upgrade using
+`just package-next-runtime` with the same source. Then run `just native-test`. This
 installs the package, checks file ownership and version, tests successful and
 failed validation, queries the embedded UI through a loopback socket and removes the package.
-The VM job upgrades the original package to revision 1 and recovers the retained
-original. It repeats the ownership, digest and HTTP checks after each transaction.
-Set `PKG_REVISION` to the same positive number for the second build and test to exercise another revision.
+The VM job upgrades the runtime to the next revision after the one in
+`packaging/revision.json` and recovers the retained original. It repeats the
+ownership, digest and HTTP checks after each transaction. The throwaway build
+stays out of the candidate and published catalogue.
 
 Run `just catalogue-test` on the same FreeBSD builder with PHP filter, ctype and OpenSSL installed. This makes a lab bundle from the base packages, signs its catalogue with a disposable key, queries the pair through pkg and rejects a different fingerprint with a fresh database. It uses local file transport. See the [distribution guide](distribution.md) for the separate HTTPS and installation checks.
 

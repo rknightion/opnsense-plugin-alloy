@@ -85,9 +85,19 @@ check available space and keep the current and target archives with their
 manifest digests. Use the
 [package replacement and rollback procedure](operations.md#package-replacement-rehearsal)
 to retain both currently installed packages before upgrading. Back up the
-configuration and matching stopped queue. Upgrade the approved pair together.
-Confirm the previous active revision, pending edits, queue, running state and
-receiver delivery after pkg exits. Rehearse rollback with the matching retained
+configuration and matching stopped queue.
+
+For a planned update, use a new root-owned private directory containing the two
+verified target packages and their release manifest. Run the installed helper
+with `php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php plan /root/verified-target`.
+Check both names, versions and SHA-256 values returned in the JSON plan.
+Pass the returned `id` as `ALLOY_PLAN_ID` in the environment of a single
+`pkg install -U -y` process. Pass both private `packages[NAME].path` values from
+the plan as separate arguments. Use the exact copies in the plan to keep a
+concurrent publication from changing the transaction.
+
+After pkg exits, wait for maintenance to clear. Confirm the previous active
+revision, pending edits, queue, running state and receiver delivery. Rehearse rollback with the matching retained
 pair, model and stopped-state snapshot.
 
 For a legacy handover, verify `alloy-migration.tar.gz` against the release
@@ -101,7 +111,7 @@ original release separately.
 
 ## Publish a release
 
-1. Dispatch `release.yml` on `main`. The build runs FreeBSD package and
+1. For a new build, increment the shared package revision in `packaging/revision.json` so both packages advance. Check the resulting versions with `pkg version -t`. Dispatch `release.yml` on `main`. The build runs FreeBSD package and
    catalogue checks and produces `alloy-candidate-<commit>` with the
    `release/` bundle and signing inputs under `index/`. The source commit
    and the upstream and package digests are recorded in `release/manifest.json`.
