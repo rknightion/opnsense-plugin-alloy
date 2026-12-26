@@ -8,10 +8,13 @@ function alloy_services()
         'description' => gettext('Grafana Alloy'),
         'name' => 'alloy',
         'pidfile' => '/var/db/alloy-plugin/private/child.pid',
+        // Core service actions lack the plugin full-admin and revision checks. Empty
+        // handlers also prevent the generic Stop fallback from killing the child.
+        'locked' => true,
         'configd' => [
-            'start' => ['alloy start'],
-            'stop' => ['alloy stop'],
-            'restart' => ['alloy restart'],
+            'start' => [],
+            'stop' => [],
+            'restart' => [],
             'status' => ['alloy status'],
         ],
     ]];

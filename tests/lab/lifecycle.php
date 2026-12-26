@@ -1,0 +1,82 @@
+<?php
+
+// SPDX-License-Identifier: BSD-2-Clause
+
+declare(strict_types=1);
+
+use OPNsense\Alloy\Candidates;
+use OPNsense\Alloy\Config;
+use OPNsense\Alloy\Runtime;
+
+// Run on an isolated disposable guest with a ready synthetic local collector.
+// Recreate each durable interruption point, including a live old supervisor.
+// The committed case deliberately finishes applying the saved logging change.
+if (PHP_OS !== 'FreeBSD' || ($argv[1] ?? '') !== '--disposable-guest') {
+    throw new RuntimeException('Requires --disposable-guest on FreeBSD');
+}
+require_once '/usr/local/etc/inc/config.inc';
+
+function expect(bool $ok, string $what): void
+{
+    if (!$ok) {
+        throw new RuntimeException($what);
+    }
+}
+
+function boot(string $expected): void
+{
+    $worker = proc_open([Candidates::SCRIPTS . '/control.php', 'boot'], [STDIN, ['pipe', 'w'], STDERR], $pipes);
+    $result = trim(stream_get_contents($pipes[1]));
+    fclose($pipes[1]);
+    $exit = proc_close($worker);
+    expect($result === $expected && $exit === (int)($expected !== 'succeeded'), "Boot expected $expected, got $result");
+}
+
+$dir = Candidates::PRIVATE_DIR;
+$old = Candidates::read("$dir/active.json");
+$before = Config::snapshot();
+$status = Runtime::status();
+expect($status['ready'] && !$status['recovery'] && !$status['maintenance'] && !$status['restore_required']
+    && !$status['rejected_revision'] && $before['revision'] === $old['revision']
+    && $before['alloy']['general']['mode'] === 'local', 'Requires a settled, ready local fixture');
+$level = $before['alloy']['general']['log_level'] === 'warn' ? 'info' : 'warn';
+Config::submit('set', ['expected_revision' => $before['revision'], 'alloy' => ['general' => ['log_level' => $level]]]);
+$saved = Config::snapshot();
+expect($saved['revision'] !== $old['revision'] && $saved['state'] === $before['state'], 'Expected pending logging edit');
+foreach (['prepared', 'stopping', 'stopped', 'promoted', 'starting'] as $phase) {
+    $initialPid = trim(file_get_contents("$dir/child.pid"));
+    $new = Candidates::prepare($saved, Candidates::nonce(), $old['storage']);
+    if (in_array($phase, ['stopped', 'promoted', 'starting'], true)) {
+        expect(Runtime::control('stop', '') === 'succeeded', 'Unable to model a completed stop');
+    }
+    if (in_array($phase, ['promoted', 'starting'], true)) {
+        Candidates::write("$dir/active.json", $new);
+    }
+    Candidates::write("$dir/journal.json", compact('phase', 'old', 'new') + ['running' => true]);
+    boot('failed-restored');
+    $status = Runtime::status();
+    expect(!$status['recovery'] && $status['ready'] && $status['process'] === 'running'
+        && $status['rejected_revision'] === $saved['revision'] && $status['saved_revision'] === $saved['revision']
+        && $status['active_revision'] === $old['revision'] && Candidates::read("$dir/active.json") === $old
+        && trim(file_get_contents("$dir/child.pid")) !== $initialPid, "Incorrect recovery from $phase");
+    Candidates::discard($new['generation']);
+    echo "$phase restored prior generation and preserved pending revision\n";
+}
+boot('failed-restored');
+expect(Candidates::read("$dir/active.json") === $old, 'Rejected settings revived on boot');
+
+// A distinct revision is eligible on the next normal boot.
+Config::submit('set', ['expected_revision' => $saved['revision'], 'alloy' => ['general' => ['log_level' => 'debug']]]);
+$latest = Config::snapshot();
+expect($latest['revision'] !== $saved['revision'], 'Expected newer saved settings');
+boot('succeeded');
+$new = Candidates::read("$dir/active.json");
+expect($new['revision'] === $latest['revision'] && Runtime::status()['ready'], 'Newer settings failed to start');
+$pid = trim(file_get_contents("$dir/child.pid"));
+Candidates::write("$dir/journal.json", compact('old', 'new') + ['phase' => 'committed', 'running' => true]);
+boot('succeeded');
+$status = Runtime::status();
+expect(!$status['recovery'] && !$status['rejected_revision'] && $status['ready']
+    && $status['active_revision'] === $latest['revision'] && trim(file_get_contents("$dir/child.pid")) === $pid,
+    'Committed cleanup restarted the ready collector or revived an old revision');
+echo "committed cleanup preserved ready child\n";

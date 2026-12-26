@@ -14,6 +14,7 @@ final class Runtime
 {
     private const DIR = Candidates::PRIVATE_DIR;
     private const UUID = '/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/D';
+    private static ?string $request = null;
 
     private static function lock(string $name, callable $fn): mixed
     {
@@ -61,11 +62,16 @@ final class Runtime
         return hash('sha256', serialize($values));
     }
 
-    private static function checkReceipt(array $snapshot): bool
+    private static function restored(array $snapshot): bool
     {
         $receipt = self::get('receipt');
-        if (($receipt || $snapshot['revision'] !== '0' || self::get('active'))
-            && ($receipt['digest'] ?? '') !== self::digest($snapshot)) {
+        return ($receipt || $snapshot['revision'] !== '0' || self::get('active'))
+            && ($receipt['digest'] ?? '') !== self::digest($snapshot);
+    }
+
+    private static function checkReceipt(array $snapshot): bool
+    {
+        if (self::restored($snapshot)) {
             self::put('restore', ['revision' => $snapshot['revision']]);
         }
         if (self::get('restore')) {
@@ -162,7 +168,8 @@ final class Runtime
     {
         $before = $old['alloy'];
         $after = $candidate['alloy'];
-        if (empty($old['state'])) {
+        if (empty($old['state']) || (!$before['general']['enabled'] && preg_match(self::UUID, $old['state'])
+            && !self::get('state-' . $old['state']))) {
             return [];
         }
         if ($before['general']['storage'] !== $after['general']['storage']) {
@@ -348,11 +355,11 @@ final class Runtime
             return false;
         }
         // Refuse a second writer even if both PID files disappeared.
-        self::command(['/usr/bin/pgrep', '-f', '^/usr/local/bin/alloy run '], $exit);
+        self::command(['/bin/pgrep', '-f', '(^|/)alloy run( |$)'], $exit);
         if ($exit !== 1) {
             return false;
         }
-        self::command(['/usr/bin/pgrep', '-f', '^daemon: os-alloy-'], $exit);
+        self::command(['/bin/pgrep', '-f', '^daemon: os-alloy-'], $exit);
         return $exit === 1;
     }
 
@@ -460,7 +467,18 @@ final class Runtime
 
     private static function phase(array $transaction, string $phase): void
     {
-        self::put('journal', ['phase' => $phase] + $transaction);
+        self::put('journal', ['phase' => $phase, 'request' => self::$request] + $transaction);
+    }
+
+    private static function finish(array $transaction, string $result): string
+    {
+        $id = $transaction['request'] ?? self::$request;
+        if ($id && preg_match(self::UUID, $id) && ($job = self::get("job-$id"))) {
+            $job['result'] = $result;
+            self::put("job-$id", $job);
+        }
+        self::remove('journal');
+        return $result;
     }
 
     private static function failed(array $transaction): string
@@ -482,8 +500,11 @@ final class Runtime
                 return self::stop() ? 'failed-stopped' : 'failed-stopping';
             }
         }
-        self::remove('journal');
-        return $transaction['running'] && !empty($old['generation']) ? 'failed-restored' : 'failed-stopped';
+        if (isset($new['generation']) && $new['generation'] !== ($old['generation'] ?? '')) {
+            Candidates::discard($new['generation']);
+        }
+        $result = $transaction['running'] && !empty($old['generation']) ? 'failed-restored' : 'failed-stopped';
+        return self::finish($transaction, $result);
     }
 
     private static function resume(array $active): bool
@@ -507,7 +528,7 @@ final class Runtime
         }
         self::put('previous', $old);
         self::remove('rejected');
-        self::remove('journal');
+        self::finish($transaction, 'succeeded');
     }
 
     private static function commit(array $snapshot, array $transaction): void
@@ -666,7 +687,7 @@ final class Runtime
             'ready' => self::probe($active, $child),
             'health' => !$child ? 'unknown' : (self::probe($active, $child, 'healthy') ? 'healthy' : 'unhealthy'),
             'fleet' => 'unknown', 'delivery' => 'unknown',
-            'restore_required' => (bool)self::get('restore'),
+            'restore_required' => self::restored($snapshot) || (bool)self::get('restore'),
             'rejected_revision' => self::get('rejected')['revision'] ?? null,
             'maintenance' => self::get('maintenance')['phase'] ?? null,
             'recovery' => self::get('journal')['phase'] ?? null,
@@ -716,7 +737,7 @@ final class Runtime
                 throw new DomainException('busy');
             }
             if (in_array($action, ['start', 'restart', 'moveStorage'], true)
-                && (empty(self::get('active')['generation']) || self::get('restore'))) {
+                && (empty(self::get('active')['generation']) || self::get('restore') || self::restored(Config::snapshot()))) {
                 throw new DomainException('apply_required');
             }
             $nonce = Candidates::nonce();
@@ -734,11 +755,14 @@ final class Runtime
     private static function work(string $nonce): string
     {
         Candidates::verify($nonce);
-        $id = self::get("queue-$nonce")['id'] ?? '';
+        $queue = self::DIR . "/queue-$nonce.json";
+        Candidates::check(rename($queue, "$queue.claim"));
+        $id = Candidates::read("$queue.claim")['id'] ?? '';
         Candidates::check(preg_match(self::UUID, $id) === 1);
         $job = self::get("job-$id");
         Candidates::check($job['nonce'] === $nonce && $job['result'] === 'pending');
-        self::remove("queue-$nonce");
+        unlink("$queue.claim");
+        self::$request = $id;
         try {
             $job['result'] = self::exclusive(fn() => self::operate($job['action'], $job['revision'], $job['target']));
         } catch (DomainException) {
@@ -798,7 +822,7 @@ final class Runtime
     {
         $deadline = time() + 600;
         do {
-            self::command(['/usr/bin/pgrep', '-x', 'pkg|pkg-static'], $exit);
+            self::command(['/bin/pgrep', '-x', 'pkg|pkg-static'], $exit);
             if ($exit === 1) {
                 return;
             }
