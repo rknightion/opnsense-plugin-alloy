@@ -42,41 +42,75 @@ export function statusValues(state) {
 }
 
 export function watchStatus(root) {
-    const output = root.querySelector('[role="status"]');
-    const refresh = root.querySelector('button');
-    let timer, request;
+    const output = root.querySelector('[data-last-check]');
+    const live = root.querySelector('[role="status"]');
+    const refresh = root.querySelector('[data-refresh]');
+    const toggle = root.querySelector('[data-toggle-polling]');
+    const polling = root.querySelector('[data-polling-state]');
+    const cells = root.querySelectorAll('[data-value]');
+    let timer, available;
+    let paused = false;
+    let pending = false;
+    let manual = false;
 
-    async function update() {
-        if (request || document.hidden) return;
+    async function update(fromButton = false) {
+        if (document.hidden) return;
+        // A manual refresh can share an existing read and still receive its result.
+        manual ||= fromButton;
+        if (pending) return;
         clearTimeout(timer);
-        refresh.disabled = true;
-        request = ajaxGet('/api/alloy/service/status', {});
-        const timeout = setTimeout(() => request.abort(), 15000);
-        let values;
+        pending = true;
+        let timeout, values;
         try {
+            const request = ajaxGet('/api/alloy/service/status', {});
+            timeout = setTimeout(() => request.abort(), 15000);
             const state = await request;
-            if (typeof state?.process !== 'string') throw new Error();
-            values = statusValues(state);
-            output.className = 'text-muted';
-            output.textContent = output.dataset.updated + ' ' + new Date().toLocaleTimeString();
+            if (typeof state?.process === 'string') values = statusValues(state);
         } catch {
-            output.className = 'text-danger';
-            output.textContent = output.dataset.unavailable;
+            // A failed read leaves the status unavailable until the next successful read.
         } finally {
-            root.querySelectorAll('[data-value]').forEach(cell => {
-                cell.textContent = values?.[cell.dataset.value] ?? '—';
-            });
             clearTimeout(timeout);
-            request = null;
-            refresh.disabled = false;
-            if (!document.hidden) timer = setTimeout(update, 30000);
         }
+
+        const changes = [];
+        for (const cell of cells) {
+            const value = values?.[cell.dataset.value] ?? '—';
+            if (cell.textContent !== value) {
+                cell.textContent = value;
+                if (available && values) {
+                    const label = cell.closest('tr').querySelector('th').textContent;
+                    changes.push(label + ': ' + value);
+                }
+            }
+        }
+        output.className = values ? 'text-muted' : 'text-danger';
+        output.textContent = values ? output.dataset.updated + ' ' + new Date().toLocaleTimeString()
+            : output.dataset.unavailable;
+
+        if (values && available === false) {
+            live.textContent = live.dataset.recovered + ' ' + output.textContent;
+        } else if (changes.length) {
+            live.textContent = live.dataset.changed + ' ' + changes.join('; ');
+        } else if (manual || (!values && available !== false)) {
+            live.textContent = output.textContent;
+        }
+        available = Boolean(values);
+        pending = false;
+        manual = false;
+        if (!paused && !document.hidden) timer = setTimeout(update, 30000);
     }
 
-    refresh.addEventListener('click', update);
+    refresh.addEventListener('click', () => update(true));
+    toggle.addEventListener('click', () => {
+        paused = !paused;
+        toggle.textContent = paused ? toggle.dataset.resume : toggle.dataset.pause;
+        polling.textContent = paused ? polling.dataset.paused : polling.dataset.enabled;
+        if (paused) clearTimeout(timer);
+        else update();
+    });
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) clearTimeout(timer);
-        else update();
+        else if (!paused) update();
     });
     update();
 }

@@ -44,6 +44,7 @@ test:
     php tests/settings_submit.php
     php tests/telemetry.php
     php tests/ui.php
+    node tests/status-refresh.mjs
     node --input-type=module --check < src/opnsense/www/js/alloy-status.js
     node --input-type=module --check < src/opnsense/www/js/widgets/Alloy.js
     just migration-check
