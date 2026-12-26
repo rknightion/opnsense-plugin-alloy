@@ -1,0 +1,67 @@
+# Operating Alloy on OPNsense
+
+Use this procedure on an isolated, disposable OPNsense 26.7 amd64 guest. It changes settings, starts Alloy and exercises recovery. Keep the guest disconnected from production. Native qualification, public release and a live handover are separate decisions.
+
+## Offline acceptance
+
+1. Start from a cold clone with inherited identities removed, external interfaces disconnected and loopback available. Disable automatic start and backup of the clone on the host. Keep a clean snapshot. Check the installed release with `opnsense-version -a`, `freebsd-version -ku` and `php -v`. The target is FreeBSD 15.1 amd64 with PHP 8.5 and pcntl.
+2. Stage the reviewed `alloy-runtime` and `os-alloy` packages and the two PHP files from `tests/lab` at the same commit. Record the commit, package versions and SHA-256 digests. Install both local packages together as root with `pkg add`, runtime first. Use a fresh guest without a legacy collector. Check `pkg info alloy-runtime os-alloy`, `service configd status`, `id alloy` and `service alloy status`. The last command should report stopped. Keep TCP port 12345 free on loopback. The guest needs writable space under `/var/db`.
+3. As root, from the staged source directory, run the commands below in order. No external receiver, network access, compiler or additional PHP extension for decompression is needed.
+
+```sh
+php tests/lab/acceptance.php --disposable-guest
+php tests/lab/lifecycle.php --disposable-guest
+```
+
+**Acceptance** requires the initial disabled model at revision `0`. It validates a synthetic Fleet bootstrap without saving or enrolling it, then saves a local model and checks that Save left the process stopped. It queues Apply through configd. One ephemeral loopback port serves a synthetic Prometheus target and receives both writes. The check decodes the Snappy-compressed protobuf messages and requires the expected credentials, a sample of `alloy_lab_value` equal to `17.25`, a matching file-log line and the same unique `lab_run` label on both. It compares the active file with the saved render, checks secret masking and rejects bad syntax and duplicate blocks. A repeated Apply must preserve the PID and generation.
+
+**Lifecycle** needs the ready local collector left by acceptance. It saves a logging change and recreates the durable prepared, stopping, stopped, promoted and starting states. Each recovery must restore the old generation, start a new child, keep the saved edit pending and report the rejected revision. The final cases check another boot, a newer save and committed cleanup without a restart. This tests recovery from recorded states. It does not simulate a torn filesystem write or an actual power cut.
+
+The receiver exits after the first command. The synthetic collector keeps running for the second command and can queue retries. Run both promptly, then stop Alloy with `service alloy stop` and discard the guest or revert its clean snapshot. Revert before repeating acceptance. Never point this fixture at another tenant. Record pass or failure and the stage reached. Do not publish the private store, payloads or raw logs. Qualify browser and API access, real reboot, package replacement, restore, uninstallation, Fleet outage and end-to-end cloud delivery separately.
+
+## Service controls
+
+Use the plugin page or its service API as a full administrator. The general services widget shows status only. A status-only account can inspect the plugin summary. Keep settings access restricted to administrators you trust with all privileges of the service account. Root and Fleet publishers can expose privileged firewall data.
+
+- **Validate** checks the complete candidate as the selected account. Preview masks managed credentials and omits custom bodies. Treat editable fragments as private.
+- **Save** writes settings to config.xml. A pending edit takes effect on Apply or a normal boot. A disabled model can contain incomplete destinations. Apply it to stop the collector and revoke the previous launchable configuration.
+- **Apply** selects the saved revision. When all effective inputs match a ready generation it keeps the child running. A changed generation needs a stop and start. **Stop** is temporary. **Start** and **Restart** select the eligible active generation.
+- **Move storage** copies stopped state to an empty, dedicated root and preserves the original for rollback. Check available space for both trees. Choose another path to change the owner of populated state. Never change ownership of an existing live queue by hand.
+- Before switching tenant or mode, drain the old destination where possible and confirm fresh state. A credential rotation under the same identity retains the queue. For an opaque edit only choose retain after checking that every destination is unchanged. Fleet publishers must manage changes inside their remote pipelines separately.
+
+Each service POST carries the saved `expected_revision` and a unique lower-case UUID in `request_id`. Move storage also takes `target`. Poll `GET /api/alloy/service/status?request_id=<uuid>` after the 202 response. Retry with the same request body and ID after a disconnect. Keep a newer saved revision separate from the revision that finished applying. A running process, local readiness, component health, Fleet connectivity and actual delivery answer different questions. Verify arrival at the intended receiver.
+
+## Faults and recovery
+
+| Observation | Action |
+| --- | --- |
+| Pending or conflict | Check the operation ID and reload the saved revision before resubmitting an edit. |
+| Failed and restored | Confirm the old receiver still gets data. Correct the pending edit and explicitly Apply it. |
+| Failed and stopped | Inspect readiness, service account access and the journal. A rejected revision stays pending. |
+| Failed while stopping | Keep the old pointer and state intact. Inspect the supervisor and child. Never start another writer over this state. |
+| Restore required | Inspect the restored model, identity, certificates and state path. Validate and Apply the intended settings before starting manually. |
+| Rollback required | Leave the service stopped and use the retained package recovery tool after pkg exits. |
+
+Inspect the sanitised status first. Native syslog uses the `alloy` program tag and the firewall's local log retention and size settings. Set finite limits on the guest. Logs can contain third-party messages. Restrict access to config.xml, its backups and `/var/db/alloy-plugin/private`. The service reads a generation beneath `/var/db/alloy-plugin/runtime`. The persistent queue, log positions and Fleet cache live in a separate UUID directory beneath the configured storage root. Back up stopped state separately. Configuration backups alone cannot replay missing telemetry.
+
+When a service transaction was interrupted, inspect the journal and resolve the cause first. On the isolated guest run `/usr/local/opnsense/scripts/OPNsense/Alloy/control.php recover` to reconcile an uncommitted journal. A restored prior process reports `failed-restored` and a non-zero exit because the proposed operation failed. Verify the active revision, readiness and destination. Do not remove lock files, receipts, journals or ownership markers to force a launch.
+
+## Package replacement rehearsal
+
+Keep trusted archives of both **currently installed** versions, named `<package>-<version>.pkg`, including the package revision. Verify their provenance independently. With no package transaction active, run the installed recovery helper against their directory.
+
+```sh
+php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php retain /root/verified-packages
+```
+
+Check free space for the old pair, replacement pair and a stopped-state snapshot. Upgrade the compatible pair together. The pre-hook pins the active inputs and prior running state, stops Alloy and snapshots the model and mutable state. The deferred worker checks the installed pair after pkg exits. Confirm the previously active revision remains selected, pending edits are still pending and a previously stopped process remains stopped. Check both receivers when it was running.
+
+For rollback, wait for pkg to exit. Read the operation ID privately from `/var/db/alloy-plugin/private/maintenance.json`. Check it against the corresponding recovery directory. Use that directory's independently retained helper with the same ID.
+
+```sh
+printf 'Verified maintenance ID: '
+read -r operation
+php "/var/db/alloy-plugin/private/recovery/$operation/recover.php" restore "$operation"
+```
+
+Enter the verified 32-character hexadecimal ID at the prompt. Preserve intervening edits and queues for reconciliation. Restoring the older stopped-state copy can replay samples or lose later writes. Measure both effects. Uninstalling the plugin stops the service and retains the model and state. A legacy handover uses its own staged migration journal and recovery procedure.
