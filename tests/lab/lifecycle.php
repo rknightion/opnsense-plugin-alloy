@@ -58,7 +58,19 @@ foreach (['prepared', 'stopping', 'stopped', 'promoted', 'starting'] as $phase) 
         $initialPid = trim(file_get_contents("$dir/child.pid"));
     }
     Candidates::write("$dir/journal.json", compact('phase', 'old', 'new') + ['running' => true]);
-    boot('failed-restored');
+    if ($phase === 'starting') {
+        expect(Runtime::status()['recoverable'], 'Idle journal should offer guided recovery');
+        $id = '30000000-0000-4000-8000-' . bin2hex(random_bytes(6));
+        Runtime::enqueue('recover', ['request_id' => $id, 'expected_revision' => $saved['revision']]);
+        $until = microtime(true) + 100;
+        do {
+            usleep(250000);
+            $result = Runtime::status($id)['operation']['result'] ?? '';
+        } while ($result === 'pending' && microtime(true) < $until);
+        expect($result === 'succeeded', 'Guided recovery did not complete');
+    } else {
+        boot('failed-restored');
+    }
     $status = Runtime::status();
     expect(!$status['recovery'] && $status['ready'] && $status['process'] === 'running'
         && $status['rejected_revision'] === $saved['revision'] && $status['saved_revision'] === $saved['revision']
@@ -85,3 +97,22 @@ expect(!$status['recovery'] && !$status['rejected_revision'] && $status['ready']
     && $status['active_revision'] === $latest['revision'] && trim(file_get_contents("$dir/child.pid")) === $pid,
     'Committed cleanup restarted the ready collector or revived an old revision');
 echo "committed cleanup preserved ready child\n";
+
+// The running fixture and both recorded PIDs belong to this disposable guest.
+$supervisor = (int)trim(file_get_contents("$dir/supervisor.pid"));
+expect($supervisor > 1 && $status['process'] === 'running' && $status['ready'], 'Missing supervisor');
+exec('/bin/kill -KILL ' . $supervisor, $output, $exit);
+expect($exit === 0, 'Failed to simulate loss of the supervisor');
+$until = microtime(true) + 5;
+do {
+    usleep(100000);
+    $state = Runtime::status()['process'];
+} while ($state !== 'orphaned' && microtime(true) < $until);
+expect($state === 'orphaned' && Runtime::control('status', '') === 'orphaned', 'Orphan status mismatch');
+exec('/usr/local/etc/rc.d/alloy faststop', $output, $exit);
+expect($exit === 0 && Runtime::control('status', '') === 'stopped', 'Graceful orphan stop failed');
+expect(Runtime::control('start', '') === 'succeeded' && Runtime::status()['ready'], 'Start after orphan failed');
+exec('/usr/local/etc/rc.syshook.d/stop/50-alloy', $output, $exit);
+expect($exit === 0 && Runtime::control('status', '') === 'stopped', 'Shutdown hook failed');
+expect(Runtime::control('start', '') === 'succeeded' && Runtime::status()['ready'], 'Start after shutdown failed');
+echo "Recovered a verified orphan and stopped via both shutdown paths\n";

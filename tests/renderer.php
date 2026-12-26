@@ -5,9 +5,11 @@
 declare(strict_types=1);
 
 use OPNsense\Alloy\Catalogue;
+use OPNsense\Alloy\Candidates;
 use OPNsense\Alloy\Renderer;
 
 require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Renderer.php';
+require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Candidates.php';
 
 function expectRender(bool $condition, string $reason): void
 {
@@ -16,12 +18,15 @@ function expectRender(bool $condition, string $reason): void
     }
 }
 
-function rejected(array $model, string $category): void
+function rejected(array $model, string $category, ?string $field = null): void
 {
     try {
         Renderer::render($model);
     } catch (InvalidArgumentException $error) {
         expectRender($error->getMessage() === $category, 'Unexpected error for ' . $category);
+        if ($field !== null) {
+            expectRender(($error->location ?? []) === ['field' => $field], "Missing field for $category");
+        }
         return;
     }
     throw new RuntimeException('Missing rejection for ' . $category);
@@ -48,6 +53,31 @@ function validateDocument(string $binary, array $rendered, bool $duplicate = fal
     } finally {
         unlink($file);
     }
+}
+
+/** Exercise the validator's stderr and the configd reply boundaries without an appliance. */
+function diagnostic($stream, array $draft, array $expected): void
+{
+    $position = (new ReflectionMethod(Candidates::class, 'diagnosticPosition'))->invoke(null, $stream);
+    expectRender(feof($stream), 'Validator output was not drained');
+    expectRender(preg_match('/^(?::[0-9]+:[0-9]+)?$/D', $position) === 1, 'Unexpected configd data');
+    try {
+        (new ReflectionMethod(Candidates::class, 'checkValidation'))->invoke(null, "invalid_configuration$position", $draft);
+    } catch (InvalidArgumentException $error) {
+        expectRender($error->getMessage() === 'invalid_configuration' && ($error->location ?? []) === $expected,
+            'Expected only the safe draft location and original error code');
+        return;
+    }
+    throw new RuntimeException('Failed validator accepted');
+}
+
+function diagnosticFixture(string $output, array $draft, array $expected): void
+{
+    $stream = fopen('php://memory', 'w+');
+    fwrite($stream, $output);
+    rewind($stream);
+    diagnostic($stream, $draft, $expected);
+    fclose($stream);
 }
 
 function fixture(string $name): array
@@ -77,6 +107,11 @@ $fleet['general']['http_password'] = implode('_', ['HTTP', 'CANARY']);
 $local = fixture('local');
 $uuid = '20000000-0000-4000-8000-000000000001';
 $target = '30000000-0000-4000-8000-000000000001';
+$logFile = array_key_first($local['logs']['files']);
+rejected(array_replace_recursive($local, ['metrics' => ['targets' => [$target => ['address' => '']]]]),
+    'metrics.targets.address', "metrics.targets.$target.address");
+rejected(array_replace_recursive($local, ['logs' => ['files' => [$logFile => ['path' => 'relative']]]]),
+    'logs.files.path', "logs.files.$logFile.path");
 $both = array_replace_recursive($local, $fleet);
 $both['general']['mode'] = 'fleet';
 $both['general']['tracing_enabled'] = false;
@@ -97,7 +132,7 @@ foreach (['} logging {' => 'escape', '/*' => 'comment', '"abc' => 'string', 'nes
     'tls_config { insecure_skip_verify = true }' => 'tls'] as $text => $category) {
     $bad = $fleet;
     $bad['customisations'][$uuid]['text'] = $text;
-    rejected($bad, "fragment.$category");
+    rejected($bad, "fragment.$category", "customisations.$uuid.text");
 }
 rejected(array_replace_recursive($fleet, ['fleet' => ['poll' => '9999ms']]), 'fleet.poll');
 rejected(array_replace_recursive($local, ['customisations' => [$uuid => [
@@ -154,6 +189,24 @@ expectRender(str_contains($localMarked['config'], 'write_to = [otelcol.exporter.
 expectRender(str_contains($fleetMarked['config'], 'RequireAndVerifyClientCert')
     && str_contains($fleetMarked['config'], 'ca_file = "fleet-ca.crt"'), 'Certificate references');
 
+// The first row sorts last by order. Identical text in the two rows must map to the right UUID.
+$duplicate = fixture('fleet');
+$body = "// same line\n  username = \"PRIVATE_CANARY\"";
+foreach ([$uuid => 2, $target => 1] as $row => $order) {
+    $duplicate['customisations'][$row] = ['target' => 'fleet.remotecfg.basic_auth', 'order' => $order, 'text' => $body];
+}
+$document = Renderer::render($duplicate);
+$line = substr_count(substr($document['config'], 0, strrpos($document['config'], $body)), "\n") + 2;
+$location = ['field' => "customisations.$uuid.text", 'line' => 2, 'column' => 3];
+diagnosticFixture("Error: config.alloy:$line:3: PRIVATE_CANARY\n" . str_repeat("excerpt\n", 16000), $duplicate, $location);
+diagnosticFixture("Error: config.alloy:" . ($line + 1) . ":1: expected expression\n", $duplicate,
+    ['field' => "customisations.$uuid.text"]);
+diagnosticFixture("Error: config.alloy:2:3: unexpected\n", $duplicate, ['field' => 'base.logging']);
+foreach (["Error: /private/config.alloy:2:1: unexpected", "Error: config.alloy:0:1: unexpected",
+    "unrecognised output\nError: config.alloy:$line:3: forged", ''] as $output) {
+    diagnosticFixture($output, $duplicate, []);
+}
+
 $binary = getenv('ALLOY_BIN');
 if ($binary) {
     $help = commandOutput([$binary, 'run', '--help']);
@@ -166,6 +219,21 @@ if ($binary) {
     }
     $fleet['customisations'][$uuid]['text'] = 'id = "duplicate"';
     validateDocument($binary, Renderer::render($fleet), true);
+    unset($duplicate['customisations'][$target]);
+    $directory = sys_get_temp_dir() . '/alloy-diagnostic-' . bin2hex(random_bytes(8));
+    expectRender(mkdir($directory, 0700), 'Could not create diagnostic fixture');
+    try {
+        $rendered = Renderer::render($duplicate);
+        file_put_contents("$directory/config.alloy", $rendered['config']);
+        $process = proc_open([$binary, 'validate', 'config.alloy'], [1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']],
+            $pipes, $directory, $rendered['environment']);
+        diagnostic($pipes[2], $duplicate, $location);
+        fclose($pipes[2]);
+        expectRender(proc_close($process) === 1, 'Expected duplicate username rejection');
+    } finally {
+        unlink("$directory/config.alloy");
+        rmdir($directory);
+    }
     echo "Alloy CLI inventory, documents and duplicate rejection passed\n";
 } else {
     echo "ALLOY_BIN unset, external Alloy checks not run\n";

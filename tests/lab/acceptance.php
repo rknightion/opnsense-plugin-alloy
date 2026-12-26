@@ -238,7 +238,21 @@ function acceptance(): void
     $fleet['general']['mode'] = 'fleet';
     $fleet['fleet'] = ['username' => 'fixture', 'id' => $run, 'url' => 'https://fleet.example.invalid',
         'token' => "enrol-$run", 'write_token' => "write-$run"];
-    Config::submit('validate', ['expected_revision' => '0', 'alloy' => $fleet, 'acknowledge_fleet' => true]);
+    $disabled = Config::submit('validate', ['expected_revision' => '0', 'alloy' => ['general' => ['enabled' => false]]]);
+    verifyLab($disabled['validated'] === false, 'Disabled draft claimed full validation');
+    $request = ['expected_revision' => '0', 'alloy' => $fleet, 'acknowledge_fleet' => true];
+    verifyLab(Config::submit('validate', $request)['validated'] === true, 'Fleet validation did not run');
+    $uuid = '30000000-0000-4000-8000-000000000003';
+    $request['alloy']['customisations'][$uuid] = [
+        'target' => 'fleet.remotecfg', 'order' => 1, 'text' => 'id = "duplicate"',
+    ];
+    try {
+        Config::submit('validate', $request);
+        throw new RuntimeException('Duplicate Fleet ID accepted');
+    } catch (OPNsense\Alloy\ValidationError $error) {
+        verifyLab(($error->location['field'] ?? null) === "customisations.$uuid.text"
+            && ($error->location['line'] ?? null) === 1, 'Missing safe fragment location');
+    }
     $bootstrap = Renderer::render(array_replace_recursive(Renderer::defaults(), $fleet));
     verifyLab(str_contains($bootstrap['config'], 'remotecfg {') && !str_contains($bootstrap['config'], $address)
         && !str_contains($bootstrap['config'], $file) && !str_contains($bootstrap['preview'], "enrol-$run")

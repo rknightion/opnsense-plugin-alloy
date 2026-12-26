@@ -15,6 +15,10 @@
     saved.alloy.fleet.attributes = {'site=zone': 'west'};
     saved.alloy.metrics.labels = {job: 'first\nother=second'};
     let job;
+    let nextJob;
+    let lostReply = false;
+    let status = {};
+    let invalid;
     let failure;
 
     function check(condition, message) {
@@ -36,22 +40,32 @@
         check(type === (get ? 'GET' : 'POST') && contentType === 'application/json', 'Wrong transport for ' + route);
         const body = get ? data : JSON.parse(data);
         requests.push({route, body});
-        if (route === 'settings/get') return copy(saved);
+        if (route === 'settings/get') {
+            // A completed storage move reloads settings and starts a new status read.
+            if (job?.result === 'succeeded') job = null;
+            return copy(saved);
+        }
         if (route === 'service/status') {
-            if (job) check(body.request_id === job.id, 'Wrong operation ID');
+            if (job) check(body.request_id === job.id, 'Wrong operation ID after ' + requests.at(-2)?.route);
             return {
                 saved_revision: saved.revision, active_revision: null, process: 'stopped', ready: false,
                 health: 'unknown', fleet: 'unknown', delivery: 'unknown', restore_required: false,
-                rejected_revision: null, maintenance: null, recovery: null, operation: job || null
+                rejected_revision: null, maintenance: null, recovery: null, recoverable: false,
+                operation: job || null, ...status
             };
         }
         check(body.expected_revision === saved.revision, 'Stale revision submitted');
         if (route.startsWith('service/')) {
-            check(/^service\/(apply|start|stop|restart|moveStorage)$/.test(route), 'Unknown service action');
+            check(/^service\/(apply|start|stop|restart|moveStorage|recover)$/.test(route), 'Unknown service action');
             check(/^[a-f0-9-]{36}$/.test(body.request_id) && body.request_id !== job?.id, 'Request ID missing or reused');
             check(Object.keys(body).sort().join() === (route === 'service/moveStorage'
                 ? 'expected_revision,request_id,target' : 'expected_revision,request_id'), 'Unexpected service payload');
-            job = {id: body.request_id, result: 'succeeded'};
+            job = {id: body.request_id, result: 'succeeded', ...nextJob};
+            nextJob = null;
+            if (lostReply) {
+                lostReply = false;
+                return Promise.reject({status: 0});
+            }
             return {result: 'pending', operation_id: job.id};
         }
         const {general, fleet} = body.alloy;
@@ -64,7 +78,8 @@
             if (general.enabled && general.mode === 'fleet') {
                 check(body.acknowledge_fleet === true, 'Fleet confirmation missing');
             }
-            return {result: 'ok', state_plan: 'synthetic', state_actions: ['fresh'], blocks};
+            if (invalid) return Promise.reject({status: 422, responseJSON: invalid});
+            return {result: 'ok', validated: general.enabled, state_plan: 'synthetic', state_actions: ['fresh'], blocks};
         }
         if (route === 'settings/set' && !general.enabled) {
             check(general.mode === 'local' && body.state_plan === 'synthetic'
@@ -114,6 +129,59 @@
         $(control).val(value).trigger('change');
     }
 
+    async function operations() {
+        const apply = query('[data-service="apply"]');
+        const refresh = element('alloy-refresh');
+        const message = () => element('alloy-operation').textContent;
+        const applies = () => requests.filter(r => r.route === 'service/apply').length;
+        const before = applies();
+        nextJob = {result: 'pending'};
+        lostReply = true;
+        await click(apply);
+        check(last().route === 'service/status' && last().body.request_id === job.id && apply.disabled,
+            'Lost submission did not check the original request');
+        const now = Date.now;
+        Date.now = () => now() + 301000;
+        try {
+            await click(refresh);
+            check(!apply.disabled && /unconfirmed/i.test(message()), 'Unconfirmed job locked service controls');
+        } finally {
+            Date.now = now;
+        }
+        job.result = 'failed-restored';
+        await click(refresh);
+        check(/restored/i.test(message()) && applies() === before + 1, 'Late result lost or Apply replayed');
+        job = null;
+        const recover = query('[data-service="recover"]');
+        status = {maintenance: 'rollback-required', recoverable: true};
+        await click(refresh);
+        check(recover.hidden && apply.disabled && /offline/i.test(element('alloy-pending').textContent),
+            'Unsafe package recovery offered');
+        status = {process: 'orphaned'};
+        await click(refresh);
+        check(recover.hidden && /stop/i.test(element('alloy-pending').textContent), 'Missing orphan recovery guidance');
+        status = {recovery: 'stopping', recoverable: true};
+        nextJob = {result: 'pending'};
+        await click(apply);
+        const interrupted = job;
+        check(!recover.hidden && !recover.disabled && apply.disabled, 'Interrupted operation cannot be recovered safely');
+        window.confirm = () => false;
+        await click(recover);
+        check(job === interrupted, 'Cancelled recovery submitted');
+        window.confirm = () => true;
+        nextJob = {result: 'pending'};
+        await click(recover);
+        check(requests.at(-2).route === 'service/recover' && recover.disabled, 'Duplicate recovery permitted');
+        status = {};
+        job.result = 'succeeded';
+        await click(refresh);
+        check(recover.hidden, 'Recovery did not refresh availability');
+        nextJob = {result: 'conflict', reason: 'apply_required'};
+        await click(query('[data-service="start"]'));
+        check(/apply saved settings/i.test(message()) && !message().includes('apply_required'), 'Missing conflict guidance');
+        job = null;
+    }
+
     async function exercise() {
         await idle();
         check(last().route === 'settings/blocks' && last().body.expected_revision === '0'
@@ -154,6 +222,7 @@
         check(requests.some(r => r.route === 'service/moveStorage' && r.body.target === '/var/db/fixture'), 'Storage target');
         // The last job completed. Subsequent page loads request service status without a job ID.
         job = null;
+        await operations();
         await click(query('[data-clear="fleet.token"]'));
         edit(element('general.mode'), 'local');
         check(element('fleet.id').matches(':disabled') && !element('metrics.enabled').matches(':disabled'), 'Local isolation');
@@ -169,9 +238,16 @@
             && Object.keys(draft.alloy.logs.files)[0].length === 36, 'Secret clear or typed UUID row');
         check(element('alloy-document').textContent === '<b>example</b>' && !query('#alloy-document b'), 'Unsafe preview');
         await click(element('general.enabled'));
+        invalid = {message: 'general.port'};
+        await click(element('alloy-validate'));
+        check(document.activeElement === element('general.port') && element('alloy-general').classList.contains('active')
+            && element('alloy-feedback').textContent.includes('65535'), 'Validation did not reveal the faulty port');
+        invalid = null;
         await click(element('alloy-save'));
         check(!element('alloy-plan').hidden && last().route === 'settings/validate'
             && !last().body.alloy.general.enabled, 'Disabled mode switch did not request a state decision');
+        check(/disabled/i.test(element('alloy-feedback').textContent)
+            && !/configuration validated/i.test(element('alloy-feedback').textContent), 'Disabled draft implied Alloy validation');
         edit(element('alloy-decision'), 'fresh');
         await click(element('alloy-save'));
         check(!element('general.enabled').checked && element('alloy-saved').textContent === saved.revision
@@ -182,9 +258,33 @@
         edit(query('[data-id="' + targetId + '"] [data-key=interval]'), '15s');
         await click(element('alloy-render'));
         check(last().body.alloy.metrics.targets[targetId].interval === '15s', 'Target override lost');
+        await click(element('general.enabled'));
+        invalid = {message: 'invalid_configuration', field: 'base.logging'};
+        await click(element('alloy-validate'));
+        check(document.activeElement === element('advanced.target') && element('advanced.target').value === 'base.logging',
+            'Generated block diagnostic did not select its block');
+        const text = query('[data-id="' + blockId + '"] [data-key=text]');
+        edit(text, '// ☃\n😀x!');
+        invalid = {message: 'invalid_configuration', field: 'customisations.' + blockId + '.text', line: 2, column: 6};
+        await click(element('alloy-validate'));
+        check(element('alloy-advanced').classList.contains('active') && document.activeElement === text
+            && text.getAttribute('aria-invalid') === 'true' && text.selectionStart === text.value.indexOf('!')
+            && /line 2, column 6/i.test(element('alloy-feedback').textContent), 'Block location missing');
+        edit(text, '// edited');
+        check(!text.hasAttribute('aria-invalid'), 'Stale validation error');
+        invalid = {message: 'SYNTHETIC', field: 'metrics.targets.' + targetId + '.address'};
+        await click(element('alloy-validate'));
+        check(element('alloy-local').classList.contains('active')
+            && document.activeElement === query('[data-id="' + targetId + '"] [data-key=address]')
+            && !element('alloy-feedback').textContent.includes('SYNTHETIC'), 'Row diagnostic missing or raw error shown');
+        invalid = null;
+        edit(element('logs.labels'), '{SYNTHETIC');
+        await click(element('alloy-validate'));
+        check(document.activeElement === element('logs.labels')
+            && !element('alloy-feedback').textContent.includes('SYNTHETIC'), 'Local map error echoed draft text');
         if (failure) throw failure;
         proof.dataset.result = 'passed';
-        proof.textContent = 'Passed: fresh settings, trust, state, secrets, saved actions, local blocks, typed rows, preview and disabled changes';
+        proof.textContent = 'Passed: defaults, trust, state, secrets, service actions, recovery, local blocks, typed rows, preview, disabled drafts and validation hints';
     }
 
     $(function () { exercise().catch(fail); });

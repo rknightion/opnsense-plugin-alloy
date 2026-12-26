@@ -138,7 +138,8 @@ function buildPackage(string $stage, array $manifest, array $release, array $hoo
             '%%BINARY_SHA256%%' => $release['binary_sha256'],
             '%%RUNTIME_VERSION%%' => $release['runtime_version'] ?? $version,
         ]);
-        file_put_contents("$stage/+$script", "export PKG_NAME='$name' ALLOY_PACKAGE_VERSION='$version'\n" . $body);
+        file_put_contents("$stage/+$script", "export PKG_NAME='$name' ALLOY_PACKAGE_VERSION='$version'\n"
+            . "export ALLOY_SCHEMA_MIN='{$release['schema_min']}' ALLOY_SCHEMA_MAX='{$release['schema_max']}'\n" . $body);
     }
     $plist = [];
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$stage/usr", FilesystemIterator::SKIP_DOTS)) as $file) {

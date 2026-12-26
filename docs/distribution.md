@@ -78,27 +78,56 @@ pkg info alloy-runtime os-alloy
 Open **Services → Grafana Alloy** in the WebGUI. Review the settings, validate,
 save and explicitly Apply. Verify readiness and data arriving at the receivers.
 
+## Recovery packages
+
+After installation, a worker waits for pkg to exit and retains the installed
+pair in `/var/db/alloy-plugin/private/packages/`. It checks the installed
+files, uses `pkg create` if an archive is missing and verifies the package
+names, versions, ABI and file checksums before writing `receipt.json`.
+These local archives are for recovery on this appliance. Keep the signed
+release and its manifest separately.
+
+Before a direct Firmware update, make sure the worker has finished. If
+installation was interrupted, rerun the following command with pkg idle.
+It reuses valid archives and reports an error if installed files have changed.
+
+```sh
+php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php retain-current
+```
+
+For an older installation without `retain-current`, follow the
+[manual retention procedure](operations.md#package-replacement-rehearsal)
+once before the first upgrade. A running package transaction cannot create
+its own rollback pair. The pre-upgrade hook needs the receipt on disk.
+
 ## Planned upgrades
 
 Refresh and query the repository explicitly. Review the exact target pair,
 check available space and keep the current and target archives with their
-manifest digests. Use the
-[package replacement and rollback procedure](operations.md#package-replacement-rehearsal)
-to retain both currently installed packages before upgrading. Back up the
-configuration and matching stopped queue.
+manifest digests. Back up the configuration and matching stopped queue.
 
 For a planned update, use a new root-owned private directory containing the two
 verified target packages and their release manifest. Run the installed helper
 with `php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php plan /root/verified-target`.
+The planner verifies or retains the installed pair, then checks that both
+target packages support the installed model schema before stopping Alloy.
+Direct Firmware updates check each package as its pre-upgrade hook runs.
 Check both names, versions and SHA-256 values returned in the JSON plan.
 Pass the returned `id` as `ALLOY_PLAN_ID` in the environment of a single
 `pkg install -U -y` process. Pass both private `packages[NAME].path` values from
 the plan as separate arguments. Use the exact copies in the plan to keep a
-concurrent publication from changing the transaction.
+concurrent publication from changing the transaction. Start within 15 minutes.
+To abandon a pending plan, run
+`php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php cancel-plan ID`
+with its returned ID. The next plan clears an expired pending plan.
 
-After pkg exits, wait for maintenance to clear. Confirm the previous active
-revision, pending edits, queue, running state and receiver delivery. Rehearse rollback with the matching retained
-pair, model and stopped-state snapshot.
+After pkg exits, wait for maintenance to clear. Successful reconciliation
+retains the new pair for the next upgrade. A completed rollback retains the
+restored pair instead. Both paths remove the temporary plan directory.
+The next plan or retention command retries interrupted cleanup and preserves
+the separate recovery snapshots. Confirm the previous active revision,
+pending edits, queue, running state and receiver delivery. Rehearse rollback
+with the matching retained pair, model and stopped-state snapshot.
 
 For a legacy handover, verify `alloy-migration.tar.gz` against the release
 checksums and check the manifest and package digests independently. Extract it

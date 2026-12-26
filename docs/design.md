@@ -7,9 +7,15 @@ design_status: approved
 # Grafana Alloy for OPNsense
 
 Author: Rob Knight, with Codex. Date: 26 December 2026.
-Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for handover lock lifetime and public package distribution. Live package qualification is recorded separately.
+Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for lifecycle recovery, safe validation feedback and automatic package retention. Live package qualification is recorded separately.
 
 This design records how the [plugin](../README.md) separates package management, local process configuration and Fleet-owned telemetry pipelines.
+
+## Reliability changes
+
+The status API and service command distinguish a managed child, a restarting supervisor and a surviving child. Only an idle service journal outside package maintenance can be recovered through the administrator API. Recovery uses the normal queue, checks the saved revision and binds the worker to the journal digest. Rollback failure retains the journal. Interrupted clients query their original operation.
+
+Enabled validation can return field identifiers and fragment coordinates without excerpts. Disabled drafts report the skipped validation. After pkg exits, retain both checked archives. Preflight the installed schema against planned targets and check each incoming package hook. Clear completed staging files independently of rollback snapshots. See the [operating instructions](operations.md) and [API](api.md).
 
 ## Overview and goals
 

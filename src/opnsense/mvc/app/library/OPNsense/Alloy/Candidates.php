@@ -155,15 +155,24 @@ final class Candidates
         self::write($file, $snapshot);
         try {
             $result = trim((new Backend())->configdpRun('alloy validate', [$id], false, 35));
-            if (in_array($result, ['invalid_configuration', 'unreadable_source'], true)) {
-                throw new InvalidArgumentException($result);
-            }
-            self::check($result === 'valid');
+            self::checkValidation($result, $snapshot['alloy']);
         } finally {
             if (is_file($file)) {
                 unlink($file);
             }
         }
+    }
+
+    private static function checkValidation(string $result, array $model): void
+    {
+        if (preg_match('/^invalid_configuration:([1-9][0-9]{0,6}):([1-9][0-9]{0,6})$/D', $result, $match)) {
+            $location = Renderer::locate($model, (int)$match[1], (int)$match[2]);
+            throw new ValidationError('invalid_configuration', $location);
+        }
+        if (in_array($result, ['invalid_configuration', 'unreadable_source'], true)) {
+            throw new InvalidArgumentException($result);
+        }
+        self::check($result === 'valid');
     }
 
     public static function consume(string $id): string
@@ -173,10 +182,10 @@ final class Candidates
         self::check(!is_link($file) && filemtime($file) >= time() - 60 && rename($file, "$file.claim"));
         try {
             $snapshot = self::read("$file.claim");
-            self::prepare($snapshot, $id, '');
+            self::prepare($snapshot, $id, '', $position);
             return 'valid';
         } catch (InvalidArgumentException $e) {
-            return $e->getMessage() === 'unreadable_source' ? 'unreadable_source' : 'invalid_configuration';
+            return $e->getMessage() === 'unreadable_source' ? 'unreadable_source' : 'invalid_configuration' . ($position ?? '');
         } finally {
             self::discard($id);
             unlink("$file.claim");
@@ -199,7 +208,7 @@ final class Candidates
     }
 
     /** Stage immutable inputs. Only an Apply transaction may promote them. */
-    public static function prepare(array $snapshot, string $id, string $storage): array
+    public static function prepare(array $snapshot, string $id, string $storage, ?string &$position = null): array
     {
         self::verify($id);
         $model = $snapshot['alloy'];
@@ -242,7 +251,7 @@ final class Candidates
         self::write("$private/environment.json", $environment);
         self::write("$private/snapshot.json", $snapshot);
         $binary = self::binary();
-        self::validateGeneration($id);
+        self::validateGeneration($id, $position);
         return [
             'generation' => $id, 'revision' => $snapshot['revision'], 'storage' => $storage,
             'binary' => $binary, 'user' => $g['user'], 'timeout' => $runtime['timeout'],
@@ -251,7 +260,18 @@ final class Candidates
         ];
     }
 
-    public static function validateGeneration(string $id): void
+    /** Alloy prints source and arbitrary values on stderr. Keep only the position from its first header. */
+    private static function diagnosticPosition($stderr): string
+    {
+        $header = fgets($stderr, 128);
+        // Drain even large diagnostics before waiting for the validator to exit.
+        while (!feof($stderr) && fread($stderr, 8192) !== false) {
+        }
+        return preg_match('/^Error: config\.alloy:([1-9][0-9]{0,6}):([1-9][0-9]{0,6}):/', $header ?: '', $match)
+            ? ":$match[1]:$match[2]" : '';
+    }
+
+    public static function validateGeneration(string $id, ?string &$position = null): void
     {
         self::verify($id);
         $dir = self::PRIVATE_DIR . "/$id";
@@ -263,12 +283,14 @@ final class Candidates
         $command = ['/bin/timeout', '-k', '1', '20', '/usr/bin/su', '-m', $input['user'],
             '-c', 'exec /usr/local/bin/php ' . self::SCRIPTS . '/launcher.php validate'];
         $process = proc_open($command, [
-            ['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w'],
+            ['pipe', 'r'], ['file', '/dev/null', 'w'], ['pipe', 'w'],
         ], $pipes, '/', ['PATH' => '/usr/bin:/bin']);
         self::check(is_resource($process));
         $payload = json_encode($input, JSON_THROW_ON_ERROR);
         $written = fwrite($pipes[0], $payload);
         fclose($pipes[0]);
+        $position = self::diagnosticPosition($pipes[2]);
+        fclose($pipes[2]);
         $exit = proc_close($process);
         self::check($written === strlen($payload));
         if ($exit === 1 || $exit === 65) {

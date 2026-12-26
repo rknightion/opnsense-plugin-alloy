@@ -97,6 +97,22 @@ try {
     Config::$revision = 'newer';
     Candidates::check($retry() === ['operation_id' => $id, 'result' => 'succeeded'] && count(Backend::$calls) === 2);
     echo "Unclaimed retry dispatched once, claimed and completed retries preserved identity\n";
+    $recovery = ['request_id' => '30000000-0000-4000-8000-000000000002', 'expected_revision' => 'newer'];
+    $submit = fn() => Runtime::enqueue('recover', $recovery);
+    expectConflict($submit, 'no_recovery');
+    Candidates::write(QUEUE_FIXTURE . '/journal.json', ['phase' => 'prepared']);
+    Candidates::write(QUEUE_FIXTURE . '/maintenance.json', ['phase' => 'upgrading']);
+    expectConflict($submit, 'busy');
+    unlink(QUEUE_FIXTURE . '/maintenance.json');
+    $lock = fopen(QUEUE_FIXTURE . '/service.lock', 'ce');
+    Candidates::check(flock($lock, LOCK_EX));
+    expectConflict($submit, 'busy');
+    fclose($lock);
+    expectConflict(fn() => Runtime::enqueue('apply', $recovery), 'busy');
+    Candidates::check($submit()['result'] === 'pending');
+    $claim = Candidates::read(QUEUE_FIXTURE . '/job-' . $recovery['request_id'] . '.json');
+    Candidates::check(isset($claim['journal']) && strlen($claim['journal']) === 64);
+    echo "Recovery bound to an idle interrupted journal and excluded during maintenance\n";
 } finally {
     foreach (glob(QUEUE_FIXTURE . '/*') as $file) {
         unlink($file);

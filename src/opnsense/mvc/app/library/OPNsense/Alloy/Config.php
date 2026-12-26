@@ -195,7 +195,7 @@ final class Config
             Candidates::validate($draft);
         }
         if ($action === 'validate') {
-            return $result + Runtime::plan($prior, $draft);
+            return $result + ['validated' => $enabled] + Runtime::plan($prior, $draft);
         }
         return Runtime::writer(function () use ($prior, $draft, $dependencies, $request) {
             $saved = self::locked(function () use ($prior, $draft, $dependencies, $request) {

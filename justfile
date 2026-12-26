@@ -35,6 +35,7 @@ test:
     php tests/renderer.php
     php tests/model_contract.php
     php tests/upgrade_plan.php
+    php tests/upgrade_recovery.php
     php tests/move_recovery.php
     php tests/state_allocation.php
     php tests/probe_tls.php

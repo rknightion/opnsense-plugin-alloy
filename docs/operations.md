@@ -27,7 +27,7 @@ On the disposable guest after the lifecycle test, stop the collector. Run `php -
 
 Use the plugin page or its service API as a full administrator. The general services widget shows status only. A status-only account can inspect the plugin summary. Keep settings access restricted to administrators you trust with all privileges of the service account. Root and Fleet publishers can expose privileged firewall data.
 
-- **Validate** checks the complete candidate as the selected account. Preview masks managed credentials and omits custom bodies. Treat editable fragments as private.
+- **Validate** checks the complete enabled candidate as the selected account. Disabled drafts receive settings checks only. Follow the highlighted field or fragment location to correct a failure. Preview masks managed credentials and omits custom bodies. Treat editable fragments as private.
 - **Save** writes settings to config.xml. A pending edit takes effect on Apply or a normal boot. A disabled model can contain incomplete destinations. Apply it to stop the collector and revoke the previous launchable configuration.
 - **Apply** selects the saved revision. When all effective inputs match a ready generation it keeps the child running. A changed generation needs a stop and start. **Stop** is temporary. **Start** and **Restart** select the eligible active generation.
 - **Change service account** and Apply to reuse the current queue if the new account can traverse the directories and read and write the entire tree. Alloy checks access again on restart and rollback. Existing ownership stays unchanged. Files created by root can prevent a later return to the dedicated account.
@@ -35,6 +35,8 @@ Use the plugin page or its service API as a full administrator. The general serv
 - Before switching tenant or mode, drain the old destination where possible and confirm fresh state. A credential rotation under the same identity retains the queue. For an opaque edit only choose retain after checking that every destination is unchanged. Fleet publishers must manage changes inside their remote pipelines separately.
 
 Each service POST carries the saved `expected_revision` and a unique lower-case UUID in `request_id`. Move storage also takes `target`. Poll `GET /api/alloy/service/status?request_id=<uuid>` after the 202 response. Retry with the same request body and ID after a disconnect. Keep a newer saved revision separate from the revision that finished applying. A running process, local readiness, component health, Fleet connectivity and actual delivery answer different questions. Verify arrival at the intended receiver.
+
+A running supervisor without its expected child reports **restart-loop**. An Alloy child left behind by a lost supervisor reports **orphaned**. Stop checks the executable, generation, parent and start time before signalling a surviving child. Both the native shutdown command and the OPNsense stop hook request a graceful stop.
 
 ## Faults and recovery
 
@@ -49,7 +51,7 @@ Each service POST carries the saved `expected_revision` and a unique lower-case 
 
 Inspect the sanitised status first. Native syslog uses the `alloy` program tag and the firewall's local log retention and size settings. Set finite limits on the guest. Logs can contain third-party messages. Restrict access to config.xml, its backups and `/var/db/alloy-plugin/private`. The service reads a generation beneath `/var/db/alloy-plugin/runtime`. The [stopped collector backup](#restoring-a-stopped-collector-backup) includes the separate queue, log positions and Fleet cache.
 
-When a service transaction was interrupted, inspect the journal and resolve the cause first. On the isolated guest run `/usr/local/opnsense/scripts/OPNsense/Alloy/control.php recover` to reconcile an uncommitted journal. A restored prior process reports `failed-restored` and a non-zero exit because the proposed operation failed. Verify the active revision, readiness and destination. Do not remove lock files, receipts, journals or ownership markers to force a launch.
+When a service transaction was interrupted, resolve the reported cause first. Refresh status, then select **Recover** to restore the prior generation or finish an already committed operation. Refresh again and compare the active and saved revisions. If confirmation is lost, check the original operation before starting another. Leave a failed recovery journal in place for retry. On the isolated guest run `/usr/local/opnsense/scripts/OPNsense/Alloy/control.php recover` to reconcile an uncommitted journal. A restored prior process reports `failed-restored` and a non-zero exit because the proposed operation failed. Verify the active revision, readiness and destination. Do not remove lock files, receipts, journals or ownership markers to force a launch.
 
 An interrupted Move storage operation blocks further edits until recovery. Recovery recognises the exact journalled revision and settings, including an interruption between saving config.xml and recording its receipt. It restores the previous state path and leaves a previously stopped collector stopped. A different revision or changed settings require separate restore reconciliation. Keep the copied tree offline and choose a fresh empty target for another attempt.
 
@@ -71,7 +73,7 @@ Apply refuses an existing queue when its matching marker is missing. Keep the qu
 
 ## Package replacement rehearsal
 
-Keep trusted archives of both **currently installed** versions, named `<package>-<version>.pkg`, including the package revision. Verify their provenance independently. With no package transaction active, run the installed recovery helper against their directory.
+The plugin automatically retains the current pair after installation and replacement. Wait for retention to finish before upgrading. For older versions or a manual repair, keep trusted archives of both **currently installed** versions, named `<package>-<version>.pkg`, including the package revision. Verify their provenance independently. With no package transaction active, run the installed recovery helper against their directory.
 
 ```sh
 php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php retain /root/verified-packages

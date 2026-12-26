@@ -16,6 +16,7 @@
             <div>{{ lang._('Saved revision') }} <code id="alloy-saved">—</code></div>
             <div>{{ lang._('Active revision') }} <code id="alloy-active">—</code></div>
             <p class="text-warning" id="alloy-pending"></p>
+            <button type="button" class="btn btn-warning" data-service="recover" hidden disabled>{{ lang._('Recover interrupted operation') }}</button>
             <p id="alloy-operation" role="status"></p>
         </div>
     </div>
@@ -82,7 +83,7 @@
                 <button type="button" class="btn btn-default" data-add="arguments">{{ lang._('Add option') }}</button>
             </div>
             <div class="tab-pane" id="alloy-preview">
-                <p>{{ lang._('Preview of the draft. Credentials and custom bodies are omitted. Validation checks the complete configuration but cannot prove delivery.') }}</p>
+                <p>{{ lang._('Preview omits credentials and custom bodies. Validate checks settings. When enabled, Alloy also checks the rendered configuration. Verify delivery at the destination.') }}</p>
                 <button type="button" class="btn btn-default" id="alloy-render">{{ lang._('Refresh preview') }}</button>
                 <pre id="alloy-document"></pre>
             </div>

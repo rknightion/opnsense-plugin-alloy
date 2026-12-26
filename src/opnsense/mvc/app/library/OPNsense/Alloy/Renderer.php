@@ -6,10 +6,27 @@ declare(strict_types=1);
 
 namespace OPNsense\Alloy;
 
+use InvalidArgumentException;
 use OPNsense\Alloy\Catalogue as C;
 
 require_once __DIR__ . '/Catalogue.php';
 require_once __DIR__ . '/Fragments.php';
+
+/** The standalone migration renderer also uses these checks. Keep the error code separate from its location. */
+final class ValidationError extends InvalidArgumentException
+{
+    public function __construct(string $code, public readonly array $location)
+    {
+        parent::__construct($code);
+    }
+
+    public static function check(bool $valid, string $code, string $field): void
+    {
+        if (!$valid) {
+            throw new self($code, ['field' => $field]);
+        }
+    }
+}
 
 final class Renderer
 {
@@ -17,6 +34,7 @@ final class Renderer
     private array $blocks = [];
     private array $additions = [];
     private bool $preview = false;
+    private bool $locating = false;
 
     public static function defaults(): array
     {
@@ -148,22 +166,27 @@ final class Renderer
     {
         $fleet = $m['general']['mode'] === 'fleet';
         $orders = [];
-        foreach ($m['customisations'] as $row) {
+        foreach ($m['customisations'] as $id => $row) {
             $target = $row['target'];
-            C::check(self::knownTarget($target), 'customisations.target');
+            $field = "customisations.$id";
+            ValidationError::check(self::knownTarget($target), 'customisations.target', "$field.target");
             $order = $row['order'];
-            C::check(!isset($orders[$target][$order]), 'customisations.order');
+            ValidationError::check(!isset($orders[$target][$order]), 'customisations.order', "$field.order");
             $orders[$target][$order] = true;
             if (preg_match('/^(metrics\.targets|logs\.files)\.([^.]+)\./', $target, $parts)) {
                 $sources = $parts[1] === 'metrics.targets' ? $m['metrics']['targets'] : $m['logs']['files'];
-                C::check(isset($sources[$parts[2]]), 'customisations.dangling');
+                ValidationError::check(isset($sources[$parts[2]]), 'customisations.dangling', "$field.target");
             }
             if (($fleet && preg_match('/^(metrics\.|logs\.|local\.)/', $target))
                 || (!$fleet && str_starts_with($target, 'fleet.'))) {
                 continue;
             }
-            Fragments::check($row['text'], $fleet, $target === 'local.additional');
-            $this->additions[$target][$order] = $row['text'];
+            try {
+                Fragments::check($row['text'], $fleet, $target === 'local.additional');
+            } catch (InvalidArgumentException $error) {
+                throw new ValidationError($error->getMessage(), ['field' => "$field.text"]);
+            }
+            $this->additions[$target][$order] = $this->mark("$field.text") . $row['text'];
         }
         foreach ($this->additions as &$fragments) {
             ksort($fragments);
@@ -232,14 +255,53 @@ final class Renderer
             : implode("\n", $this->additions[$key]) . "\n";
     }
 
+    /** Only the in-memory diagnostic pass inserts markers. Field values cannot contain NUL. */
+    private function mark(string $field): string
+    {
+        return $this->locating ? "\0$field\0" : '';
+    }
+
+    public static function locate(array $model, int $line, int $column): array
+    {
+        if ($line < 1 || $column < 1) {
+            return [];
+        }
+        $m = self::normalise($model);
+        $renderer = new self();
+        $renderer->locating = true;
+        $renderer->prepare($m, true);
+        $field = null;
+        $previous = null;
+        foreach (explode("\0", $renderer->document($m)) as $index => $part) {
+            if ($index % 2) {
+                $field = $part;
+                continue;
+            }
+            $lines = substr_count($part, "\n");
+            if ($line <= $lines) {
+                if (str_starts_with($field, 'customisations.')) {
+                    return compact('field', 'line', 'column');
+                }
+                // An unfinished expression often points at the enclosing block's closing brace.
+                if ($line === 1 && $column === 1 && $part === "}\n" && $previous !== null) {
+                    return ['field' => $previous];
+                }
+                return ['field' => $field];
+            }
+            $line -= $lines;
+            $previous = str_starts_with($field ?? '', 'customisations.') ? $field : null;
+        }
+        return $line === 1 && $column === 1 && $previous !== null ? ['field' => $previous] : [];
+    }
+
     /** Field values are Alloy expressions. Preserve raw multiline strings in additions byte for byte. */
     private function block(string $key, string $header, array $fields = [], string $nested = ''): string
     {
-        $body = "$header {\n";
+        $body = $this->mark($key) . "$header {\n";
         foreach ($fields as $name => $value) {
             $body .= "  $name = $value\n";
         }
-        return $body . $nested . $this->extra($key) . "}\n";
+        return $body . $nested . $this->extra($key) . $this->mark($key) . "}\n";
     }
 
     private function document(array $m): string
@@ -345,10 +407,16 @@ final class Renderer
                 $d['interval'], $d['labels']['instance'] ?? '');
         }
         foreach ($d['targets'] as $uuid => $target) {
-            C::check(trim($target['address']) !== '' && !isset($target['labels']['__address__']), 'metrics.targets.address');
-            C::seconds($target['interval']);
+            $key = "metrics.targets.$uuid";
+            ValidationError::check(trim($target['address']) !== '', 'metrics.targets.address', "$key.address");
+            ValidationError::check(!isset($target['labels']['__address__']), 'metrics.targets.address', "$key.labels");
+            try {
+                C::seconds($target['interval']);
+            } catch (InvalidArgumentException $error) {
+                throw new ValidationError($error->getMessage(), ['field' => "$key.interval"]);
+            }
             $targets = '[' . self::map(['__address__' => $target['address']] + $target['labels']) . ']';
-            $out .= $this->scrape("metrics.targets.$uuid", 'opnsense_' . str_replace('-', '', $uuid),
+            $out .= $this->scrape($key, 'opnsense_' . str_replace('-', '', $uuid),
                 $targets, $target['interval'], '');
         }
         return $out;
@@ -374,9 +442,10 @@ final class Renderer
     {
         $out = $this->destination($d, false);
         foreach ($d['files'] as $uuid => $file) {
-            C::check(C::path($file['path'], true) && !isset($file['labels']['__path__']), 'logs.files.path');
-            $id = 'opnsense_' . str_replace('-', '', $uuid);
             $key = "logs.files.$uuid";
+            ValidationError::check(C::path($file['path'], true), 'logs.files.path', "$key.path");
+            ValidationError::check(!isset($file['labels']['__path__']), 'logs.files.path', "$key.labels");
+            $id = 'opnsense_' . str_replace('-', '', $uuid);
             $out .= $this->block("$key.match", "local.file_match \"$id\"", [
                 'path_targets' => '[' . self::map(['__path__' => $file['path']] + $file['labels']) . ']',
             ]);
