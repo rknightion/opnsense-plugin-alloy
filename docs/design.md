@@ -1,15 +1,16 @@
 ---
 kind: design
 reader: contributor
-design_status: approved
+design_status: built
+description: How the plugin manages the Alloy process, separates Fleet and local pipelines, validates configuration and recovers after an interrupted upgrade.
 ---
 
-# Grafana Alloy for OPNsense
+# Plugin design and recovery model
 
 Author: Rob Knight, with Codex. Date: 26 December 2026.
 Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for lifecycle recovery, safe validation feedback and automatic package retention. Live package qualification is recorded separately.
 
-This design records how the [plugin](../README.md) separates package management, local process configuration and Fleet-owned telemetry pipelines.
+This design record covers package management, local process configuration and Fleet-owned telemetry pipelines. For the current procedures, start with the [operator guide](index.md).
 
 ## Editing and performance
 
@@ -41,7 +42,7 @@ Supported inputs include hand-installed collectors with an unmanaged startup scr
 
 The upstream port is 1.16.1_9 on master and 1.16.1_5 on the inspected 26.7 branch. No Alloy package appears in either checked official 26.7 FreeBSD 15 amd64 repository or the target's cached query. The upstream rc filename also equals `alloy`, defaults to user `nobody`, wildcard `:9200` and `/var/alloy`. These defaults will not be inherited. Sources B1–B8.
 
-Grafana's v1.23.0 FreeBSD ZIP is 104,313,627 bytes. Its downloaded SHA-256 matches the published digest. Its one executable is 404,917,440 bytes with SHA-256 `6c86cb833fd4976150b7d7a1b03e4566e61b1204c7e70647c673c34c8a341ebc`. The [qualification log](qualification.md) records native installation and execution by build. Upstream uses Apache-2.0 despite the port declaring MIT. Sources B3, B9.
+Grafana's v1.23.0 FreeBSD ZIP is 104,313,627 bytes. Its downloaded SHA-256 matches the published digest. Its one executable is 404,917,440 bytes with SHA-256 `6c86cb833fd4976150b7d7a1b03e4566e61b1204c7e70647c673c34c8a341ebc`. The [qualification log](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/qualification.md) records native installation and execution by build. Upstream uses Apache-2.0 despite the port declaring MIT. Sources B3, B9.
 
 OPNsense framework evidence is pinned to plugins 26.7.11 (`79dbe8caaa0445850861a360923566638a10ec7f`) and core 26.7.11 (`92892df20aa292957c5609b75c0d7c2bfd29ada6`). The p3 installation must verify those APIs in practice. The named community Alloy repository is empty and has no licence; no code was reused. Sources O1–O10.
 
@@ -249,7 +250,7 @@ An outage can fill the firewall disk even with sensible retention settings. Qual
 
 Measure CPU, peak RSS, restart interruption, queue growth, cache and package footprint under normal workloads and sustained receiver failure. Record the actual firewall reserve, state quota, memory headroom and acceptable gap/loss window in the cutover plan using those results. Live approval requires measured peaks within those agreed limits. Failure to isolate storage, verify publisher trust or restore a compatible snapshot blocks cutover.
 
-The [qualification log](qualification.md) records the development builds and guest results. A production handover also requires verification of the actual credential mapping, remote writers, service health and state storage on the target.
+The [qualification log](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/qualification.md) records the development builds and guest results. A production handover also requires verification of the actual credential mapping, remote writers, service health and state storage on the target.
 
 ## Alternatives considered
 
@@ -325,7 +326,7 @@ Proof: copy the recognised legacy layout with synthetic secrets and distinct lab
 
 ### 7. Distribution and handover
 
-Use the [distribution guide](distribution.md) to build a candidate, qualify it
+Use the [publishing guide](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md) to build a candidate, qualify it
 on the target OPNsense track, then authorise the exact archive for publication.
 FreeBSD CI checks the catalogue with a disposable key and rejects an unrelated
 fingerprint in a clean package database. Repeat checks against the hosted

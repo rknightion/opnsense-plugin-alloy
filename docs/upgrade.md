@@ -1,0 +1,247 @@
+---
+description: Upgrade the OPNsense service and Alloy runtime together, preserve the active collector and restore the previous package pair after an interruption.
+kind: guide
+reader: operator
+---
+
+# Upgrade and recover the Alloy packages
+
+Use one `pkg` transaction for the plugin and its matching runtime. You can
+upgrade directly from `os-alloy` 1.0.0 to 1.0.0_4 after retaining the old pair.
+This path was tested with both stopped and running collectors. The upstream
+Alloy version stays at 1.23.0.
+
+## Prepare for a pause in collection
+
+The first package hook stops Alloy to snapshot its settings and mutable state.
+Plan for a gap in scrapes. Pause configuration changes, other package jobs and
+automated restarts until you have checked the result.
+
+1. Check the [supported platform](distribution.md#check-the-appliance).
+   In **Services → Grafana Alloy → Status**, record the running state, active
+   revision, saved revision and delivery counters. Resolve any outstanding
+   maintenance or recovery first.
+2. Keep an independent [stopped collector backup](operations.md#restoring-a-stopped-collector-backup)
+   and the signed release files. If you stopped a running collector to take
+   the backup, use **Start** to resume its active configuration before upgrading.
+   The upgrade preserves the running state it finds.
+3. Open a root `sh` shell. Check installed versions, file integrity and free
+   space. Allow for both package pairs, working copies, a snapshot of the
+   stopped queue and spare capacity on the storage volume.
+
+```sh
+pkg query '%n %v' alloy-runtime os-alloy
+pkg check -s alloy-runtime
+pkg check -s os-alloy
+df -h
+```
+
+Stop on checksum failures or a mismatched pair. If both packages already
+match the [target release](distribution.md#check-the-signed-catalogue),
+there is no upgrade to plan.
+
+## Retain the installed pair
+
+The pre-upgrade hook needs a verified rollback pair **before** `pkg` starts.
+Use the procedure for your installed plugin version while `pkg` is idle.
+
+### Version 1.0.0_2 or later
+
+Installation and successful upgrades retain the pair automatically. Run this
+check to reuse valid archives or rebuild missing ones from installed files.
+
+```sh
+php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php retain-current
+```
+
+Expect `Retained verified package pair`. If a retention worker is still
+running, wait for it to finish before retrying. Investigate changed files
+before attempting an upgrade.
+
+### Versions 1.0.0 and 1.0.0_1
+
+Run this one-time step with archives for the **currently installed** versions.
+Use your retained originals or the matching [GitHub release](https://github.com/rknightion/opnsense-plugin-alloy/releases).
+Verify their origin and SHA-256 digests against a trusted release manifest.
+Keep both files named `<package>-<version>.pkg`, including any revision, in a
+root-owned directory with mode `0700`. This example uses `/root/verified-packages`.
+
+```sh
+php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php retain /root/verified-packages
+```
+
+Expect `Retained verified package pair`. The helper compares each archive
+with the installed file list and checksums. It writes a local receipt in
+`/var/db/alloy-plugin/private/packages/`. If verification fails, check both
+version suffixes and the installed files before continuing.
+
+## Plan and install the upgrade
+
+### Fetch the target pair
+
+If you installed from local files, [set up trust for the feed](distribution.md#verify-and-install-the-trust-files)
+first. [Refresh and check the signed catalogue](distribution.md#check-the-signed-catalogue)
+before every upgrade. Stop if either version differs from the release you
+intend to install. This example targets
+[v1.0.0_4](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_4).
+For another release, use that release's tag, independently verified manifest
+digest and exact package filenames in the block below.
+
+Run the blocks in order in the same root `sh` shell. The first fetches both
+packages through the signed catalogue and places the release manifest beside
+them. Keep the printed working directory private.
+
+```sh
+work=$(mktemp -d /root/alloy-upgrade.XXXXXX)
+(
+    set -eu
+    umask 077
+    cd "${work:?}"
+    repos=/usr/local/etc/pkg/alloy-repos
+    release=https://github.com/rknightion/opnsense-plugin-alloy/releases/download/v1.0.0_4
+    mkdir cache
+    pkg -R "$repos" -o PKG_CACHEDIR="$work/cache" fetch -U -y -r Alloy \
+        -o "$work/target" alloy-runtime os-alloy
+    cd target/All
+    fetch "$release/manifest.json"
+    digest=7445d83978c6584523d99091f328366576e5a4d35a318497cdc148de779cd974
+    test "$(sha256 -q manifest.json)" = "$digest"
+    sha256 alloy-runtime-1.23.0_4.pkg os-alloy-1.0.0_4.pkg
+    echo "Staged in $work/target/All"
+)
+```
+
+### Review the plan
+
+Continue only after the staging confirmation. The installed helper checks
+the release digests, package metadata and runtime dependency. It creates
+private copies and leaves the collector running if it was running. The current
+helper also checks both packages against the installed model schema.
+
+```sh
+(
+    set -eu
+    umask 077
+    cd "${work:?}"
+    php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php plan "$work/target/All" > plan.json
+    cat plan.json
+)
+```
+
+Compare `previous` with the installed versions. Under `packages`, check both
+versions and both `sha256` values against the staged files. Record the
+32-character hexadecimal `id`. If you abandon the plan before installation,
+substitute that ID for `<plan-id>` in this command.
+
+```sh
+php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php cancel-plan '<plan-id>'
+```
+
+### Install the approved plan
+
+Start within 15 minutes of planning. If it expires, create and review a fresh
+plan. The planner clears expired plans. The command below passes the reviewed
+ID as `ALLOY_PLAN_ID` and both private paths to one `pkg install -U -y` process.
+It installs without a further prompt. Using the private copies keeps a later
+feed update from changing the selected files.
+
+```sh
+php -r '
+$plan = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
+if ($plan["expires"] < time()) {
+    fwrite(STDERR, "Plan expired\n");
+    exit(1);
+}
+putenv("ALLOY_PLAN_ID=" . $plan["id"]);
+pcntl_exec("/usr/local/sbin/pkg", ["install", "-U", "-y",
+    $plan["packages"]["alloy-runtime"]["path"],
+    $plan["packages"]["os-alloy"]["path"]]);
+exit(1);
+' "${work:?}/plan.json"
+```
+
+## Check the result
+
+After `pkg` exits, the maintenance worker verifies the packages and the active
+configuration. Wait for maintenance to clear before using service controls.
+If it reports `rollback-required`, [recover the interrupted upgrade](#recover-an-interrupted-upgrade).
+
+```sh
+pkg query '%n %v' alloy-runtime os-alloy
+pkg check -s alloy-runtime
+pkg check -s os-alloy
+```
+
+- Confirm both expected versions and clean checksums. A successful upgrade
+  retains the installed pair for the next update.
+- Compare the active and saved revisions with your baseline. Pending edits
+  should still be pending. Applying now would activate those edits.
+- A stopped collector should stay stopped. For a running collector,
+  [verify readiness, queue progress and new data at the destinations](operations.md#monitor-alloy).
+
+The worker removes the private plan copies. A later plan or retention check
+retries interrupted cleanup. Keep your release files and stopped backup
+separate from the temporary download directory.
+
+## Recover an interrupted upgrade
+
+Use this procedure for an interrupted **package** transaction. For an
+interrupted settings change, follow [service troubleshooting](troubleshooting.md).
+A legacy handover has its own [migration recovery procedure](migration.md).
+
+If only one package changed, the worker can leave Alloy stopped with
+`rollback-required`. Wait for `pkg` and any maintenance worker to finish.
+Check the maintenance record privately, even if the WebGUI is unavailable.
+
+```sh
+php -r '
+$m = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
+printf("%s %s %s\n", $m["phase"], $m["id"], $m["backup"]);
+' /var/db/alloy-plugin/private/maintenance.json
+```
+
+If the marker is absent, [check the result](#check-the-result) first.
+Successful reconciliation removes it. If the marker exists, confirm the ID
+matches the final directory name under
+`/var/db/alloy-plugin/private/recovery/`. If the phase is `upgrading` or
+`restoring`, establish whether the work is still in progress. If you need
+rollback and the record or matching snapshot is missing, preserve the files and use your
+[independent stopped backup](operations.md#restoring-a-stopped-collector-backup).
+
+!!! warning "Preserve later changes"
+    Rollback restores both packages, the previous settings and the stopped
+    queue. This can replay telemetry or lose writes made after the snapshot.
+    Preserve intervening edits and queued data separately before restoring.
+
+With Alloy stopped and `pkg` idle, run the helper retained **inside the
+matching snapshot**. Enter the verified maintenance ID at the prompt.
+
+```sh
+(
+    set -eu
+    printf 'Verified maintenance ID: '
+    read -r operation
+    test "${#operation}" -eq 32
+    case "$operation" in *[!0-9a-f]*) exit 1 ;; esac
+    php "/var/db/alloy-plugin/private/recovery/$operation/recover.php" restore "$operation"
+)
+```
+
+Expect `Restored package pair, state and configuration`. [Check the result](#check-the-result)
+against the old versions and confirm delivery where applicable. If recovery
+refuses a damaged snapshot or a different operation ID, preserve the marker,
+receipt and recovery directory. Never delete a maintenance marker to force
+a restart.
+
+## Before changing OPNsense series
+
+Check the [supported platform](distribution.md#check-the-appliance) before
+a firmware upgrade. A matching FreeBSD version alone does not establish
+compatibility. If the target series is unsupported, stop Alloy and take a
+stopped backup. Before rebooting, review pending edits, clear **Enable Alloy**,
+save and apply. **Stop** alone only lasts until the next start or reboot.
+
+Keep the feed out of firmware updates. The separate
+`alloy-repos` directory does this by default. Disable any copy you enabled
+in the system repositories. Wait for a compatible package pair before
+resuming collection. Keep the appliance's reported architecture unchanged.

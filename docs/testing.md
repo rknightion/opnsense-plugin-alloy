@@ -30,11 +30,42 @@ Use a disposable OPNsense 26.7 guest with FreeBSD 15 amd64. Record the exact fir
 
 Before release, demonstrate fresh installation, UI and API parity, collector enrolment, metrics and log delivery, bad settings rejection, restart recovery, upgrade, reboot, restore and removal. Rehearse importing and rolling back an unmanaged installation with synthetic inputs. Include cold Fleet startup with a warm cache and an unavailable server. The [design](design.md) defines the failure cases and limits.
 
-Use the [offline appliance acceptance procedure](operations.md) to exercise configuration, delivery and journal recovery. Passing CI alone does not qualify a release.
+## Offline acceptance
+
+Use a disconnected, disposable OPNsense 26.7 amd64 guest. The checks change settings and start a collector.
+
+1. Start from a cold clone with inherited identities removed, external interfaces disconnected and loopback available. Disable automatic start and backup of the clone on the host. Keep a clean snapshot. Check the installed release with `opnsense-version -a`, `freebsd-version -ku` and `php -v`. The target is FreeBSD 15.1 amd64 with PHP 8.5 and pcntl.
+2. Stage the reviewed `alloy-runtime` and `os-alloy` packages and the matching source tree. Record the commit, package versions and SHA-256 digests. Install both local packages together as root with `pkg add`, runtime first. Use a fresh guest without a legacy collector. Check `pkg info alloy-runtime os-alloy`, `service configd status`, `id alloy` and `service alloy status`. The last command should report stopped. Keep TCP port 12345 free on loopback. The guest needs bash, just and writable space under `/var/db`.
+3. As root, from the staged source directory, run the commands below in order. No external receiver, network access, compiler or additional PHP extension for decompression is needed.
+
+```sh
+just lab-acceptance
+just lab-lifecycle
+```
+
+**Acceptance** requires the initial disabled model at revision `0`. It validates a synthetic Fleet bootstrap without saving or enrolling it, then saves a local model and checks that Save left the process stopped. It queues Apply through configd. One ephemeral loopback port serves a synthetic Prometheus target and receives both writes. The check decodes the Snappy-compressed protobuf messages and requires the expected credentials, a sample of `alloy_lab_value` equal to `17.25`, a matching file-log line and the same unique `lab_run` label on both. It compares the active file with the saved render, checks secret masking and rejects bad syntax and duplicate blocks. A repeated Apply must preserve the PID and generation.
+
+**Lifecycle** needs the ready local collector left by acceptance. It saves a logging change and recreates the durable prepared, stopping, stopped, promoted and starting states. Each recovery must restore the old generation, start a new child, keep the saved edit pending and report the rejected revision. The final cases check another boot, a newer save and committed cleanup without a restart. This tests recovery from recorded states. It does not simulate a torn filesystem write or an actual power cut.
+
+The receiver exits after the first command. The synthetic collector keeps running for the second command and can queue retries. Run both promptly, then stop Alloy with `service alloy stop`. If you plan to run the authenticated API or reboot checks below, keep the guest isolated for those checks. Discard it or revert its clean snapshot afterwards. Revert before repeating acceptance. Never point this fixture at another tenant. Record pass or failure and the stage reached. Do not publish the private store, payloads or raw logs. Qualify browser and API access, real reboot, package replacement, restore, uninstallation, Fleet outage and end-to-end cloud delivery separately.
+
+## Authenticated API check
+
+On the disposable guest after the lifecycle test, stop the collector. Run `just lab-api`. Only this PHP CLI invocation enables the HTTP wrapper. The script uses temporary accounts and verifies HTTPS against the configured WebGUI certificate over loopback. It restores the synthetic settings under a new pending revision and removes the accounts. Only use this on an isolated guest with an HTTPS WebGUI and synthetic settings.
+
+## Reboot and restore
+
+Reboot the disconnected acceptance guest after saving the fixture. Confirm the Alloy account and group still resolve, the service is ready and the active revision matches the saved revision. OPNsense synchronises local accounts at boot. A service ID in its managed range can disappear. Run `just lab-restore` on that guest alone. The test changes the synthetic log level and token, restores only the old Alloy model, checks for a stale generation, then exercises boot reconciliation and verifies state continuity. It does not import a whole appliance backup.
+
+If you interrupt an operation on the isolated guest, run `/usr/local/opnsense/scripts/OPNsense/Alloy/control.php recover` to reconcile an uncommitted journal. A restored prior process reports `failed-restored` and a non-zero exit because the proposed operation failed. Verify the active revision, readiness and destination.
 
 ## Migration and rollback
 
 On a separate clean, disconnected guest build both base packages, then run `just lab-migration`. Revert to a clean snapshot before `just lab-migration daemon`. The daemon fixture reproduces a wildcard listener and refuses active links. Both tests require PHP pcntl and OpenSSL. Each starts a temporary Fleet server and receivers on loopback, checks labelled telemetry before and after the handover, rolls back and checks delivery again. Keep fixture logs private. Revert the guest after each test. The [migration procedure](migration.md) describes the two separate confirmations.
+
+To test the custom destination, mount the guest's dedicated storage at `/alloy-queue` and set `ALLOY_LAB_STORAGE=/alloy-queue/collector` for `just lab-migration daemon`. The original and restored launchers briefly bind the wildcard listener, so disconnect all guest NICs before starting. The fixture serves a separate remote pipeline for each phase and checks labelled metrics and log lines before accepting the writer change, after Apply and after rollback. The supervised exercise also restarts Alloy with a warm cache while the simulated Fleet service returns HTTP 503. It requires a fresh scrape and matching remote write. Both exercises model an interruption of the inner Apply journal before rollback. Revert the guest snapshot after the run.
+
+To test a locally built migration kit, use `just migration-stage /root/alloy-handover` with the verified pair in `dist`. The receipt binds the local tools to those packages. It does not authenticate the inputs. Run `just migration /root/alloy-handover preflight` before following the [handover procedure](migration.md#handover-and-delivery) in the staged directory.
 
 ## Settings page
 
