@@ -728,7 +728,11 @@ final class Runtime
                 if ($job['digest'] !== $digest) {
                     throw new DomainException('request_conflict');
                 }
-                return $response;
+                // Only the worker's atomic rename consumes the right to execute.
+                // Never recreate a missing nonce, even if the job is still pending.
+                if ($job['result'] !== 'pending' || !is_file(self::DIR . '/queue-' . $job['nonce'] . '.json')) {
+                    return $response;
+                }
             }
             if (Config::snapshot()['revision'] !== $revision) {
                 throw new DomainException('stale');
@@ -740,13 +744,24 @@ final class Runtime
                 && (empty(self::get('active')['generation']) || self::get('restore') || self::restored(Config::snapshot()))) {
                 throw new DomainException('apply_required');
             }
-            $nonce = Candidates::nonce();
-            $job = compact('action', 'revision', 'target', 'digest', 'nonce') + ['result' => 'pending'];
-            self::put("job-$id", $job);
-            self::put("queue-$nonce", ['id' => $id]);
-            $result = (new Backend())->configdpRun('alloy enqueue', [$nonce]);
-            if (trim($result) !== 'queued') {
-                throw new \RuntimeException('backend_unavailable');
+            $nonce = $job['nonce'] ?? Candidates::nonce();
+            if (!$job) {
+                // Publish the job last so an interrupted write cannot look like a claim.
+                self::put("queue-$nonce", ['id' => $id]);
+                self::put("job-$id", compact('action', 'revision', 'target', 'digest', 'nonce') + ['result' => 'pending']);
+            }
+            try {
+                $acknowledged = trim((new Backend())->configdpRun('alloy enqueue', [$nonce])) === 'queued';
+            } catch (Throwable) {
+                $acknowledged = false;
+            }
+            if (!$acknowledged) {
+                clearstatcache(true, self::DIR . "/queue-$nonce.json");
+                if (is_file(self::DIR . "/queue-$nonce.json")) {
+                    throw new \RuntimeException('backend_unavailable');
+                }
+                // A lost reply after claim is safe. Return any result already published.
+                $response['result'] = self::get("job-$id")['result'] ?? 'pending';
             }
             return $response;
         });
