@@ -69,6 +69,8 @@ Use Blocks to check `exposed` against the proposed model. Review the Fleet endpo
 
 Validate can also supply a plan for Set. Plans are single-use and tied to the exact edit and saved state. After expiry or a conflict, read the current model and validate again.
 
+`plan_if_required` is a Boolean accepted only by Set. Do not include it with `state_plan` or `state_action`, even when it is `false`.
+
 ## Service
 
 `GET /api/alloy/service/status` returns a snapshot. Add `?request_id=<uuid>` to retrieve a specific job in `operation`. The [dashboard and status page](operations.md#monitor-alloy) read this endpoint.

@@ -26,6 +26,8 @@ Use **Advanced** to add Alloy syntax inside a generated block. In Local mode you
 
 For a generated block, paste only the contents. Do not repeat its outer braces or set a generated field such as `forward_to` twice. Use the [settings fields](settings.md) to change values the plugin already supplies.
 
+The renderer preserves the text of each addition, including indentation and raw multiline strings. Use valid UTF-8 without null bytes. In `local.additional`, component labels cannot contain backslashes.
+
 ## Label a target before scraping
 
 Select `metrics.self.target_relabel`. This rule adds a stable label to the self target. It runs before the scrape, so the scrape result also carries the label.
