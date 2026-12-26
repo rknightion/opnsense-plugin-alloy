@@ -11,7 +11,7 @@ Run `just check` with PHP 8.5 and just. The tests exercise Fleet suppression, lo
 Use `just verify-runtime /path/to/alloy-freebsd-amd64.zip` to check both upstream
 digests locally. In a **clean disposable FreeBSD 15.1 amd64 guest** with bash,
 just, PHP 8.5, pkg and root certificates, run `just package-runtime` as root.
-Pass the archive path to build offline. Build the second package using
+Run `just package-plugin` to build the matching OPNsense service package. Pass the archive path to the runtime task to build offline. Build the second package using
 `PKG_REVISION=1 just package-runtime` with the same source. Then run `just native-test`. This
 installs the package, checks file ownership and version, tests successful and
 failed validation, queries the embedded UI through a loopback socket and removes the package.
@@ -23,4 +23,4 @@ Use a disposable OPNsense 26.7 guest with FreeBSD 15 amd64. Record the exact fir
 
 Before release, demonstrate fresh installation, UI and API parity, collector enrolment, metrics and log delivery, bad settings rejection, restart recovery, upgrade, reboot, restore and removal. Rehearse importing and rolling back an unmanaged installation with synthetic inputs. Include cold Fleet startup with a warm cache and an unavailable server. The [design](design.md) defines the failure cases and limits.
 
-The foundation checks alone establish no runtime or release qualification.
+Use the [offline appliance acceptance procedure](operations.md) to exercise configuration, delivery and journal recovery. Passing CI alone does not qualify a release.

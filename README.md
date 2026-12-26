@@ -14,5 +14,7 @@ package and migration plan and [testing guide](docs/testing.md) for the proof re
 Run `just` to list tasks and `just check` for portable checks.
 The [native test](docs/testing.md) packages and exercises Grafana's FreeBSD
 amd64 executable. The standalone runtime installs no service or configuration.
+The separate `os-alloy` package adds the [settings API](docs/api.md) and
+[service controls](docs/operations.md). Install only on a disposable test appliance.
 The plugin uses the [BSD 2-Clause licence](LICENSE). The separately packaged
 Alloy runtime retains its upstream licence.

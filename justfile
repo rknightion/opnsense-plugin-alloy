@@ -33,6 +33,7 @@ test:
     php tests/package_contract.php
     php tests/renderer.php
     php tests/model_contract.php
+    php tests/upgrade_plan.php
 
 # Run the portable checks.
 [group('check')]
@@ -52,3 +53,34 @@ package-runtime archive='':
 [group('check')]
 native-test:
     php tests/package_contract.php --native
+
+# Build the service package on FreeBSD.
+[group('package')]
+package-plugin:
+    php tools/package.php plugin
+
+# Preserve both installed packages for rollback before upgrading.
+[group('package')]
+retain-packages directory='dist':
+    php tools/recover.php retain {{ quote(directory) }}
+
+# Stage a verified pair and print the maintenance plan.
+[group('package')]
+plan-update directory:
+    php tools/recover.php plan {{ quote(directory) }}
+
+# Restore a particular offline maintenance backup.
+[group('package')]
+recover id:
+    [[ {{ quote(id) }} =~ ^[a-f0-9]{32}$ ]]
+    php /var/db/alloy-plugin/private/recovery/{{ quote(id) }}/recover.php restore {{ quote(id) }}
+
+# Exercise synthetic telemetry in a fresh disposable offline appliance.
+[group('lab')]
+lab-acceptance:
+    php tests/lab/acceptance.php --disposable-guest
+
+# Recreate interrupted activation phases on the acceptance guest.
+[group('lab')]
+lab-lifecycle:
+    php tests/lab/lifecycle.php --disposable-guest

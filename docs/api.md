@@ -1,0 +1,34 @@
+# Alloy settings API
+
+Use the normal OPNsense session or API authentication over verified HTTPS. Only a full administrator with configuration write access may read or change settings. A separate ACL grants read-only service status. A user allowed to change Alloy can direct telemetry and run code within the privileges of the selected collector account.
+
+## Settings
+
+Read `GET /api/alloy/settings/get` before editing. It returns API version 1, an opaque revision, the typed `alloy` model, `is_set` indicators keyed by secret path, the supported flags, certificate and authority choices, a Fleet trust indicator and the names of exported variables. An empty installation has revision `"0"`. The [configuration catalogue](design.md#3-model-renderer-and-settings-contract) defines the fields.
+
+Post JSON to `/api/alloy/settings/blocks`, `preview`, `validate` or `set` using the same envelope. For example, this disabled draft changes the stability level and enables live debugging.
+
+```json
+{
+  "expected_revision": "0",
+  "alloy": {"general": {"enabled": false, "stability": "public-preview", "live_debugging": true}}
+}
+```
+
+Only Set writes settings. It returns `result=saved` and the new revision. Apply that revision separately. Validate and Set run the packaged validator for enabled drafts. Preview and Blocks also accept incomplete drafts. Preview omits custom bodies. The settings response includes custom text so the administrator can edit it. Keep credentials out of custom text.
+
+Omitted settings retain their value. Labels, lists and attributes replace the whole map or list. Rows in environment, arguments, targets, files and customisations use lower-case UUID keys. Send a partial row to edit it, or null to delete the row. Remove dependent customisations with a deleted source. Disabling a source keeps its customisations.
+
+Managed passwords, tokens and environment values return empty. Blank writes retain these values. To remove one, include an exact path in the top-level `clear` array, for example `["fleet.write_token"]`. Never send both a replacement and a clear. These values remain readable to anyone with access to config.xml or its backup history.
+
+In Fleet mode, inspect the endpoint, username, collector ID, OS account and exposed names from Blocks. Only after confirming trust in publishers, submit `acknowledge_fleet: true` for that edit to Validate and Set. Fleet owns the pipelines. No local metrics or logs are appended. If Validate returns `state_plan`, include that ID and a permitted `state_action` with the same edit on Set within five minutes. The new state starts empty unless the operator explicitly confirms the destination is unchanged and retain is offered.
+
+TLS references resolve against the appliance trust store. If a client CA is selected the readiness probe also uses the selected server certificate and key as its client identity. It must support client authentication and chain to that CA.
+
+## Service
+
+`GET /api/alloy/service/status` reports saved and active revisions, process state, readiness, component health, restore or maintenance state and the last rejected revision. Fleet and delivery remain unknown without independent evidence.
+
+POST `apply`, `start`, `restart`, `stop` or `moveStorage` under `/api/alloy/service/` with `expected_revision` and a fresh UUID `request_id`. Move also needs a `target` path. An accepted job returns HTTP 202 with `operation_id`. Poll status with the `request_id` query parameter. Repeating an identical request returns its existing job. Reusing the ID for another action is a conflict.
+
+Treat a 403 as access denied, a 409 as a stale edit or state conflict, a 422 as invalid input and a 503 as an unavailable backend. Re-read the revision after any uncertain write. Never log request bodies.

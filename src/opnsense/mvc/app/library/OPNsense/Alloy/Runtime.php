@@ -846,24 +846,50 @@ final class Runtime
         return $binary;
     }
 
-    private static function backup(): array
+    private static function checkPlan(array $plan, string $name): void
     {
-        $id = Candidates::nonce();
+        $requested = getenv('ALLOY_PLAN_ID');
+        if (!$plan) {
+            // Firmware has no adapter plan. Never silently drop a supplied ID.
+            Candidates::check($requested === false);
+            return;
+        }
+        Candidates::verify($plan['id']);
+        Candidates::check($requested === $plan['id']);
+        $package = $plan['packages'][$name];
+        Candidates::check(getenv('ALLOY_PACKAGE_VERSION') === $package['version']);
+    }
+
+    private static function backup(array $plan): array
+    {
+        $id = $plan['id'] ?? Candidates::nonce();
+        if ($plan) {
+            Candidates::check($plan['expires'] >= time());
+            foreach (['alloy-runtime', 'os-alloy'] as $name) {
+                $target = $plan['packages'][$name];
+                $previous = Candidates::read("/usr/local/share/$name/upstream.json");
+                Candidates::check($previous['version'] === $plan['previous'][$name]
+                    && hash_file('sha256', $target['path']) === $target['sha256']);
+            }
+        }
         $backup = self::DIR . "/recovery/$id";
         Candidates::directory(dirname($backup));
         Candidates::directory($backup);
-        $marker = self::lock('writer', function () use ($id, $backup) {
+        $marker = self::lock('writer', function () use ($id, $backup, $plan) {
             $snapshot = Config::locked(fn() => Config::snapshot());
             Candidates::check(self::checkReceipt($snapshot) && !self::get('journal'));
             $pointer = self::get('active');
             $active = !empty($pointer['generation']) ? $pointer : [];
             $running = self::running();
             Candidates::write("$backup/model.json", $snapshot);
-            $marker = compact('id', 'backup', 'active', 'pointer', 'running') + ['phase' => 'upgrading'];
+            $marker = compact('id', 'backup', 'active', 'pointer', 'running', 'plan') + ['phase' => 'upgrading'];
             self::put('maintenance', $marker);
             return $marker;
         });
         try {
+            if ($plan) {
+                self::remove('upgrade-plan');
+            }
             Candidates::check(self::stop());
             self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'backup', $id]);
         } catch (Throwable $error) {
@@ -882,6 +908,11 @@ final class Runtime
             Candidates::check(self::stopped());
             if (!$rollback) {
                 Candidates::check(!empty($marker["started"]) && $marker["started"] == ($marker["finished"] ?? []));
+                if (!empty($marker['plan'])) {
+                    // Outside pkg, compare both installed file lists and disk checksums
+                    // with the exact target archives before validating or resuming.
+                    self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'verify-plan', $marker['id']]);
+                }
             }
             $binary = self::pair();
             $model = Candidates::read($marker['backup'] . '/model.json');
@@ -941,20 +972,31 @@ final class Runtime
         }
         if ($action === 'install') {
             Candidates::check(!$marker && self::stopped());
+            if (!self::get('ownership')) {
+                self::put('ownership', ['owner' => 'plugin']);
+            }
             self::remove('active');
             return 'succeeded';
         }
         if ($action === 'pre-deinstall') {
             Candidates::check(!$marker && self::stop());
+            if ((self::get('ownership')['owner'] ?? '') === 'plugin') {
+                self::remove('ownership');
+            }
             self::remove('active');
             return 'succeeded';
         }
-        if (!$marker && $action === 'pre-upgrade') {
-            $marker = self::backup();
-        }
-        Candidates::check(($marker['phase'] ?? '') === 'upgrading');
         $name = getenv('PKG_NAME');
         Candidates::check(in_array($name, ['os-alloy', 'alloy-runtime'], true));
+        $plan = $marker ? ($marker['plan'] ?? []) : self::get('upgrade-plan');
+        if (!$marker && $plan && $plan['expires'] < time() && getenv('ALLOY_PLAN_ID') === false) {
+            $plan = [];
+        }
+        self::checkPlan($plan, $name);
+        if (!$marker && $action === 'pre-upgrade') {
+            $marker = self::backup($plan);
+        }
+        Candidates::check(($marker['phase'] ?? '') === 'upgrading');
         if ($action === 'pre-upgrade') {
             Candidates::check(empty($marker['started'][$name]));
             $marker['started'][$name] = true;
