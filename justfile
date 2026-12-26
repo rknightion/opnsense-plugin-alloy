@@ -34,6 +34,7 @@ test:
     php tests/renderer.php
     php tests/model_contract.php
     php tests/upgrade_plan.php
+    php tests/state_allocation.php
     php tests/probe_tls.php
     php tests/service_queue.php
 
