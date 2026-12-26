@@ -16,7 +16,7 @@ use OPNsense\Core\Config as Core;
 use OPNsense\Trust\Cert;
 
 if (PHP_SAPI !== 'cli' || PHP_OS !== 'FreeBSD' || ($argv[1] ?? '') !== '--disposable-guest'
-    || !in_array($argc, [2, 4, 5], true)) {
+    || (realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__ && !in_array($argc, [2, 4, 5], true))) {
     fwrite(STDERR, "Requires --disposable-guest on an isolated OPNsense guest\n");
     exit(1);
 }
@@ -78,50 +78,57 @@ function removeFixtureAccounts(array $accounts): void
     });
 }
 
-$accounts = [];
-$temp = null;
-try {
+function withFixtureAccounts(array $argv, callable $exercise): mixed
+{
+    $accounts = [];
+    $temp = null;
     try {
-        $system = Core::getInstance()->object()->system;
-        $host = $argv[2] ?? ((string)$system->hostname . '.' . (string)$system->domain);
-        $port = (int)($argv[4] ?? ((string)$system->webgui->port ?: '443'));
-        verifyApi(filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) && $port > 0 && $port <= 65535,
-            'Invalid WebGUI endpoint');
-        if (isset($argv[3])) {
-            $ca = $argv[3];
-            verifyApi(str_starts_with($ca, '/') && is_file($ca) && is_readable($ca), 'Public CA file unavailable');
-        } else {
-            $ref = (string)$system->webgui->{'ssl-certref'};
-            $pem = '';
-            foreach ((new Cert())->cert->iterateItems() as $cert) {
-                if ($ref !== '' && (string)$cert->refid === $ref) {
-                    $pem = base64_decode((string)$cert->crt, true);
-                    break;
+        try {
+            $system = Core::getInstance()->object()->system;
+            $host = $argv[2] ?? ((string)$system->hostname . '.' . (string)$system->domain);
+            $port = (int)($argv[4] ?? ((string)$system->webgui->port ?: '443'));
+            verifyApi(filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) && $port > 0 && $port <= 65535,
+                'Invalid WebGUI endpoint');
+            if (isset($argv[3])) {
+                $ca = $argv[3];
+                verifyApi(str_starts_with($ca, '/') && is_file($ca) && is_readable($ca), 'Public CA file unavailable');
+            } else {
+                $ref = (string)$system->webgui->{'ssl-certref'};
+                $pem = '';
+                foreach ((new Cert())->cert->iterateItems() as $cert) {
+                    if ($ref !== '' && (string)$cert->refid === $ref) {
+                        $pem = base64_decode((string)$cert->crt, true);
+                        break;
+                    }
                 }
+                verifyApi($pem && openssl_x509_read($pem), 'WebGUI certificate unavailable');
+                // A clone may have been renamed without reissuing its self-signed certificate.
+                // Always connect to loopback and validate against the configured certificate.
+                $certInfo = openssl_x509_parse($pem);
+                $dns = array_values(preg_grep('/^DNS:/', explode(', ', $certInfo['extensions']['subjectAltName'] ?? '')));
+                if ($dns && !in_array("DNS:$host", $dns, true)) {
+                    $host = substr($dns[0], 4);
+                    verifyApi((bool)filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME), 'Invalid certificate DNS name');
+                }
+                $temp = tmpfile();
+                verifyApi($temp && fwrite($temp, $pem) === strlen($pem) && fflush($temp), 'CA staging failed');
+                $ca = stream_get_meta_data($temp)['uri'];
             }
-            verifyApi($pem && openssl_x509_read($pem), 'WebGUI certificate unavailable');
-            // A clone may have been renamed without reissuing its self-signed certificate.
-            // Always connect to loopback and validate against the configured certificate.
-            $certInfo = openssl_x509_parse($pem);
-            $dns = array_values(preg_grep('/^DNS:/', explode(', ', $certInfo['extensions']['subjectAltName'] ?? '')));
-            if ($dns && !in_array("DNS:$host", $dns, true)) {
-                $host = substr($dns[0], 4);
-                verifyApi((bool)filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME), 'Invalid certificate DNS name');
+            fixtureAccounts($accounts);
+            return $exercise($host, $port, $ca, $accounts['admin'], $accounts['reader']);
+        } finally {
+            if (is_resource($temp)) {
+                fclose($temp);
             }
-            $temp = tmpfile();
-            verifyApi($temp && fwrite($temp, $pem) === strlen($pem) && fflush($temp), 'CA staging failed');
-            $ca = stream_get_meta_data($temp)['uri'];
+            removeFixtureAccounts($accounts);
         }
-        fixtureAccounts($accounts);
-        exerciseSecrets($host, $port, $ca, $accounts['admin'], $accounts['reader']);
-    } finally {
-        if (is_resource($temp)) {
-            fclose($temp);
-        }
-        removeFixtureAccounts($accounts);
+    } catch (Throwable $error) {
+        fwrite(STDERR, ($error instanceof FixtureError ? $error->getMessage() : 'Native API fixture failed') . "\n");
+        exit(1);
     }
-} catch (Throwable $error) {
-    fwrite(STDERR, ($error instanceof FixtureError ? $error->getMessage() : 'Native API fixture failed') . "\n");
-    exit(1);
 }
-echo "Loopback settings API verified masking, retention, clearing, stale rejection and read-only denial. Fixture users removed.\n";
+
+if (realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__) {
+    withFixtureAccounts($argv, 'exerciseSecrets');
+    echo "Loopback settings API verified masking, retention, clearing, stale rejection and read-only denial. Fixture users removed.\n";
+}

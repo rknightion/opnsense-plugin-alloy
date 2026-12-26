@@ -1,0 +1,56 @@
+<form>
+    <field>
+        <id>metrics.enabled</id>
+        <label>Enabled</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>metrics.url</id>
+        <label>Destination URL</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>metrics.username</id>
+        <label>Username</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>metrics.token</id>
+        <label>Write token</label>
+        <type>password</type>
+    </field>
+    <field>
+        <id>metrics.labels</id>
+        <label>External labels</label>
+        <type>textbox</type>
+        <style>form-control</style>
+        <help>One name=value pair per line. The instance label overrides host and self identity only.</help>
+    </field>
+    <field>
+        <id>metrics.host</id>
+        <label>Unix host exporter</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>metrics.self</id>
+        <label>Alloy self metrics</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>metrics.interval</id>
+        <label>Scrape interval</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>metrics.collectors</id>
+        <label>Unix collectors</label>
+        <type>textbox</type>
+        <style>form-control</style>
+        <help>One collector per line. Leave empty for the exporter defaults.</help>
+    </field>
+    <field>
+        <id>metrics.textfile_dir</id>
+        <label>Textfile directory</label>
+        <type>text</type>
+    </field>
+</form>

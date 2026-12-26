@@ -1,0 +1,9 @@
+<form>
+    <field>
+        <id>advanced.target</id>
+        <label>Add configuration to</label>
+        <type>dropdown</type>
+        <style>form-control</style>
+        <help>Select a generated block, a relabel or process stage, or local.additional for standalone components.</help>
+    </field>
+</form>

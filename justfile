@@ -38,6 +38,10 @@ test:
     php tests/state_allocation.php
     php tests/probe_tls.php
     php tests/service_queue.php
+    php tests/ui.php
+    node --check src/opnsense/www/js/alloy.js
+    node --check tests/lab/ui.js
+    node --check tests/lab/browser.cjs
 
 # Run the portable checks.
 [group('check')]
@@ -100,3 +104,13 @@ lab-restore:
     test "$(id -u alloy)" -gt 0 && test "$(id -u alloy)" -lt 2000
     test "$(id -gn alloy)" = alloy && test "$(id -g alloy)" -lt 2000
     php tests/lab/restore.php --disposable-guest
+
+# Generate an offline test page on OPNsense or from a matching core checkout.
+[group('lab')]
+lab-page core='':
+    @php tests/lab/ui.php {{ if core == "" { "" } else { quote(core) } }}
+
+# Exercise the rendered form with an operator-supplied, isolated guest transport.
+[group('lab')]
+lab-browser chrome page transport:
+    node tests/lab/browser.cjs {{ quote(chrome) }} {{ quote(page) }} {{ quote(transport) }}

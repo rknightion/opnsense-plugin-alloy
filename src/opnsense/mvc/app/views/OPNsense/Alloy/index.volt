@@ -1,0 +1,108 @@
+{# SPDX-License-Identifier: BSD-2-Clause #}
+{% if not allowed %}
+    <div class="alert alert-danger">{{ lang._('Alloy settings require a full administrator with write access.') }}</div>
+{% else %}
+<div id="alloy">
+    <div class="content-box">
+        <div class="content-box-main">
+            <div class="pull-right">
+                <button type="button" class="btn btn-default" id="alloy-reload">{{ lang._('Reload saved settings') }}</button>
+                <button type="button" class="btn btn-default" data-service="start">{{ lang._('Start') }}</button>
+                <button type="button" class="btn btn-default" data-service="stop">{{ lang._('Stop') }}</button>
+                <button type="button" class="btn btn-default" data-service="restart">{{ lang._('Restart') }}</button>
+                <button type="button" class="btn btn-default" id="alloy-refresh">{{ lang._('Refresh status') }}</button>
+            </div>
+            <p id="alloy-status" role="status">{{ lang._('Loading service status…') }}</p>
+            <div>{{ lang._('Saved revision') }} <code id="alloy-saved">—</code></div>
+            <div>{{ lang._('Active revision') }} <code id="alloy-active">—</code></div>
+            <p class="text-warning" id="alloy-pending"></p>
+            <p id="alloy-operation" role="status"></p>
+        </div>
+    </div>
+    <div id="alloy-feedback" role="alert" class="alert alert-info">{{ lang._('Loading saved settings…') }}</div>
+    <p class="text-warning" id="alloy-incomplete"></p>
+    <fieldset id="alloy-editor" disabled>
+        <ul class="nav nav-tabs" data-tabs="tabs" id="maintabs">
+            <li class="active"><a data-toggle="tab" href="#alloy-general">{{ lang._('Service') }}</a></li>
+            <li><a data-toggle="tab" href="#alloy-fleet">{{ lang._('Fleet') }}</a></li>
+            <li><a data-toggle="tab" href="#alloy-local">{{ lang._('Local pipelines') }}</a></li>
+            <li><a data-toggle="tab" href="#alloy-advanced">{{ lang._('Advanced') }}</a></li>
+            <li><a data-toggle="tab" href="#alloy-preview">{{ lang._('Redacted preview') }}</a></li>
+        </ul>
+        <div class="tab-content content-box">
+            <div class="tab-pane active" id="alloy-general">
+                {{ partial("layout_partials/base_form", ['fields':generalForm, 'id':'frm_alloy_general']) }}
+                <details class="content-box-main">
+                    <summary>{{ lang._('Move storage') }}</summary>
+                    <p>{{ lang._('Move saved state to an empty directory. This may interrupt collection. Save any pending edits first.') }}</p>
+                    <label>{{ lang._('New absolute path') }} <input id="alloy-storage" class="form-control"></label>
+                    <button type="button" data-service="moveStorage" class="btn btn-default">{{ lang._('Move storage') }}</button>
+                </details>
+            </div>
+            <div class="tab-pane" id="alloy-fleet">
+                <p class="alert alert-info" data-inactive="fleet">{{ lang._('Fleet is inactive. Its settings are retained.') }}</p>
+                <fieldset data-mode="fleet">
+                    {{ partial("layout_partials/base_form", ['fields':fleetForm, 'id':'frm_alloy_fleet']) }}
+                    <p class="alert alert-warning">{{ lang._('Fleet publishers can run pipelines that read and send exported credentials and any data accessible to the service account. Root includes privileged firewall files and devices. Review the account and exposed names before enabling Fleet.') }}</p>
+                    <p id="alloy-trusted"></p>
+                </fieldset>
+            </div>
+            <div class="tab-pane" id="alloy-local">
+                <p class="alert alert-info" data-inactive="local">{{ lang._('Fleet owns the pipelines. Local settings are retained and inactive.') }}</p>
+                <fieldset data-mode="local">
+                    <h3>{{ lang._('Metrics') }}</h3>
+                    {{ partial("layout_partials/base_form", ['fields':metricsForm, 'id':'frm_alloy_metrics']) }}
+                    <div class="content-box-main">
+                        <div data-rows="metrics.targets"></div>
+                        <button type="button" class="btn btn-default" data-add="metrics.targets">{{ lang._('Add scrape target') }}</button>
+                        <button type="button" class="btn btn-default" data-blocks="metrics.">{{ lang._('Customise metric blocks') }}</button>
+                    </div>
+                    <h3>{{ lang._('Logs') }}</h3>
+                    {{ partial("layout_partials/base_form", ['fields':logsForm, 'id':'frm_alloy_logs']) }}
+                    <div class="content-box-main">
+                        <div data-rows="logs.files"></div>
+                        <button type="button" class="btn btn-default" data-add="logs.files">{{ lang._('Add log file') }}</button>
+                        <button type="button" class="btn btn-default" data-blocks="logs.">{{ lang._('Customise log blocks') }}</button>
+                    </div>
+                </fieldset>
+            </div>
+            <div class="tab-pane" id="alloy-advanced">
+                <h3>{{ lang._('Additional configuration') }}</h3>
+                <p>{{ lang._('Use target_relabel before scraping, relabel for samples and process for log stages. Lower order numbers run first. Full administrators can read literal secrets in custom text. Use sys.env for credentials. The preview omits custom bodies.') }}</p>
+                {{ partial("layout_partials/base_form", ['fields':advancedForm, 'id':'frm_alloy_advanced']) }}
+                <button type="button" class="btn btn-default" data-blocks="">{{ lang._('Refresh available blocks') }}</button>
+                <button type="button" class="btn btn-default" data-add="customisations">{{ lang._('Add configuration') }}</button>
+                <div data-rows="customisations"></div>
+                <h3>{{ lang._('Environment') }}</h3>
+                <p>{{ lang._('Only the selected mode and shared values are exported. A blank value retains the stored secret.') }}</p>
+                <div data-rows="environment"></div>
+                <button type="button" class="btn btn-default" data-add="environment">{{ lang._('Add variable') }}</button>
+                <h3>{{ lang._('Startup options') }}</h3>
+                <div data-rows="arguments"></div>
+                <button type="button" class="btn btn-default" data-add="arguments">{{ lang._('Add option') }}</button>
+            </div>
+            <div class="tab-pane" id="alloy-preview">
+                <p>{{ lang._('Preview of the draft. Credentials and custom bodies are omitted. Validation checks the complete configuration but cannot prove delivery.') }}</p>
+                <button type="button" class="btn btn-default" id="alloy-render">{{ lang._('Refresh preview') }}</button>
+                <pre id="alloy-document"></pre>
+            </div>
+        </div>
+        <div class="content-box-main">
+            <div id="alloy-trust" class="alert alert-warning" hidden>
+                <strong>{{ lang._('Review Fleet access') }}</strong>
+                <pre id="alloy-exposure"></pre>
+                <label><input type="checkbox" id="alloy-ack"> {{ lang._('I trust these Fleet publishers with the listed access and variables.') }}</label>
+            </div>
+            <div id="alloy-plan" class="alert alert-warning" hidden>
+                <p>{{ lang._('Drain old queues before switching destinations. Fresh state keeps old queues and caches offline. Retain state only when every destination is unchanged.') }}</p>
+                <label>{{ lang._('State decision') }} <select id="alloy-decision" class="form-control"></select></label>
+            </div>
+            <p>{{ lang._('Save records settings for the next Apply or boot. Start and Restart use the active settings. Stop is temporary.') }}</p>
+            <button type="button" class="btn btn-primary" id="alloy-validate">{{ lang._('Validate') }}</button>
+            <button type="button" class="btn btn-primary" id="alloy-save">{{ lang._('Save') }}</button>
+            <button type="button" class="btn btn-primary pull-right" data-service="apply">{{ lang._('Apply saved settings') }}</button>
+        </div>
+    </fieldset>
+</div>
+<script src="{{ cache_safe('/ui/js/alloy.js') }}"></script>
+{% endif %}

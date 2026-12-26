@@ -1,0 +1,29 @@
+<form>
+    <field>
+        <id>logs.enabled</id>
+        <label>Enabled</label>
+        <type>checkbox</type>
+    </field>
+    <field>
+        <id>logs.url</id>
+        <label>Destination URL</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>logs.username</id>
+        <label>Username</label>
+        <type>text</type>
+    </field>
+    <field>
+        <id>logs.token</id>
+        <label>Write token</label>
+        <type>password</type>
+    </field>
+    <field>
+        <id>logs.labels</id>
+        <label>External labels</label>
+        <type>textbox</type>
+        <style>form-control</style>
+        <help>One name=value pair per line.</help>
+    </field>
+</form>
