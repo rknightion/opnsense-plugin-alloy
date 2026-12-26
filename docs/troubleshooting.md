@@ -67,6 +67,11 @@ service alloy status
 
 ## Service operation failed
 
+Read the failed step and the outcome together. For example, **Copying storage** followed by **The previous configuration was restored** means the original queue is in use again. Look for the same operation, result, phase and reason under the `alloy` tag in the local log. These entries omit paths, configuration and raw validator output.
+
+- For a failed **Capacity check**, check the target mount and [space reserve](operations.md#move-storage-or-change-account). A refusal before shutdown leaves collection running. The second check can fail after shutdown if space changed.
+- For a failed **Copying storage** step, verify the original queue, keep the partial copy offline and use a fresh empty target. Never merge the two trees.
+
 If a request times out, use **Refresh status** to check the original operation. With the [service API](api.md#service), query the original request ID. Avoid submitting another change while the first one may still be running.
 
 | Result or message | Next step |

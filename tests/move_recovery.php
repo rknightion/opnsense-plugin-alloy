@@ -12,6 +12,7 @@ use RuntimeException;
 
 define('MOVE_DIR', realpath(sys_get_temp_dir()) . '/alloy-move-' . bin2hex(random_bytes(8)));
 require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Runtime.php';
+require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Telemetry.php';
 
 final class Interrupted extends RuntimeException {}
 
@@ -48,12 +49,24 @@ final class Config
 
 final class Candidates
 {
+    public const BASE = MOVE_DIR . '/plugin';
     public const PRIVATE_DIR = MOVE_DIR;
     public const BINARY = MOVE_DIR . '/alloy';
+    public static ?\Throwable $error = null;
 
     public static function init(): void {}
     public static function sync(string $dir): void {}
     public static function discard(string $id): void {}
+    public static function nonce(): string { return bin2hex(random_bytes(16)); }
+    public static function verify(string $nonce): void { self::check(strlen($nonce) === 32); }
+
+    public static function prepare(array $snapshot, string $id, string $path): array
+    {
+        if (self::$error) {
+            throw self::$error;
+        }
+        return ['revision' => $snapshot['revision'], 'storage' => $path, 'generation' => $id, 'user' => 'alloy'];
+    }
 
     public static function check(bool $ok): void
     {
@@ -73,9 +86,40 @@ final class Candidates
     }
 }
 
+final class Catalogue
+{
+    public static function path(string $name): bool { return str_starts_with($name, MOVE_DIR . '/'); }
+}
+
+function fileowner(string $path): int { return 0; }
+function disk_free_space(string $path): float|false
+{
+    return isset($GLOBALS['space']) ? array_shift($GLOBALS['space']) : \disk_free_space($path);
+}
+
+function openlog(string $tag, int $flags, int $facility): bool
+{
+    $GLOBALS['tag'] = $tag;
+    return true;
+}
+
+function syslog(int $level, string $message): bool
+{
+    $GLOBALS['messages'][] = [$GLOBALS['tag'], $level, $message];
+    return true;
+}
+
+function closelog(): bool { return true; }
+
 // No collector exists here. The recovery of a stopped generation must never launch one.
 function proc_open(array $args, array $descriptors, &$pipes)
 {
+    $GLOBALS['commands'][] = $args[0];
+    if ($args[0] === '/bin/cp' && !empty($GLOBALS['failCopy'])) {
+        mkdir($args[3]);
+        file_put_contents($args[3] . '/wal', 'partial copy');
+        throw new RuntimeException('private path and validator output');
+    }
     $command = match ($args[0]) {
         '/bin/pgrep' => ['/usr/bin/false'],
         '/usr/sbin/chown' => ['/usr/bin/true'],
@@ -158,6 +202,63 @@ try {
         }
     }
     echo "Move and undo interruptions restored stopped state. External revisions and edits rejected\n";
+    $before['alloy']['general'] += ['enabled' => true, 'mode' => 'fleet', 'user' => 'alloy'];
+    $before['alloy']['fleet'] += ['url' => 'https://fleet.invalid', 'username' => 'test'];
+    $prior['identity'] = (new \ReflectionMethod(Runtime::class, 'identity'))->invoke(null, $before['alloy']);
+    Config::$model = $before;
+    Runtime::receipt($before);
+    Candidates::write("$dir/active.json", $old);
+    Candidates::write($marker, $prior);
+    $ample = 1024 ** 3;
+    foreach ([
+        ['insufficient_space', 'checking_space', [16 * 1024 ** 2], 'conflict'],
+        ['space_unavailable', 'checking_space', [false], 'conflict'],
+        ['insufficient_space', 'checking_space', [$ample, 0], 'failed-stopped'],
+        ['validation_failed', 'validating', [$ample], 'failed'],
+        ['copy_failed', 'copying', [$ample, $ample], 'failed-stopped'],
+    ] as [$reason, $phase, $space, $result]) {
+        $commands = $messages = [];
+        $failCopy = $reason === 'copy_failed';
+        Candidates::$error = $reason === 'validation_failed' ? new RuntimeException('sensitive validator text') : null;
+        $id = (new \ReflectionMethod(Runtime::class, 'uuid'))->invoke(null);
+        $nonce = Candidates::nonce();
+        Candidates::write("$dir/queue-$nonce.json", compact('id'));
+        Candidates::write("$dir/job-$id.json", compact('nonce', 'target') + [
+            'action' => 'moveStorage', 'revision' => 'old', 'result' => 'pending',
+        ]);
+        $actual = Runtime::control('work', $nonce);
+        if ($actual !== $result || !empty($space) || (($result === 'failed-stopped') !== in_array('/bin/pgrep', $commands))) {
+            throw new LogicException("Wrong ordering or outcome for $reason ($actual)");
+        }
+        Candidates::check(Config::$model === $before && Candidates::read("$dir/active.json") === $old
+            && Candidates::read($marker) === $prior && !file_exists("$dir/journal.json")
+            && file_get_contents("$original/$state/wal") === 'old samples');
+        Candidates::check(Runtime::status($id)['operation'] == compact('id', 'result', 'reason', 'phase'));
+        Candidates::check($messages === [['alloy', LOG_ERR, "operation=moveStorage result=$result phase=$phase reason=$reason"]]);
+        if ($failCopy) {
+            Candidates::check(file_get_contents("$target/$state/wal") === 'partial copy');
+        } else {
+            Candidates::check(scandir($target) === ['.', '..']);
+        }
+    }
+    echo "Move checked capacity before stop and again offline. Job and syslog matched, partial copy retained\n";
+    // A worker and the status-only API must not project arbitrary exceptions or stale diagnostics.
+    $messages = [];
+    Candidates::$error = new DomainException('private validator message');
+    $id = (new \ReflectionMethod(Runtime::class, 'uuid'))->invoke(null);
+    $nonce = Candidates::nonce();
+    Candidates::write("$dir/queue-$nonce.json", compact('id'));
+    Candidates::write("$dir/job-$id.json", compact('nonce') + [
+        'action' => 'apply', 'revision' => 'old', 'target' => null, 'result' => 'pending',
+    ]);
+    Candidates::check(Runtime::control('work', $nonce) === 'conflict');
+    Candidates::check($messages === [['alloy', LOG_ERR, 'operation=apply result=conflict phase=validating reason=validation_failed']]);
+    $job = Candidates::read("$dir/job-$id.json");
+    Candidates::check($job['phase'] === 'validating' && $job['reason'] === 'validation_failed');
+    Candidates::write("$dir/job-$id.json", ['reason' => 'private-reason', 'phase' => 'private-phase'] + $job);
+    $operation = Runtime::status($id)['operation'];
+    Candidates::check($operation['reason'] === null && $operation['phase'] === null);
+    echo "Apply diagnostics used fixed codes in the job, API and log\n";
 } finally {
     foreach ([$original, $target] as $root) {
         if (is_dir("$root/$state")) {

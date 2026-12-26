@@ -210,6 +210,8 @@ Switching service account requires verifying access to the populated state as th
 
 The stock settings controller's hook runs under the global lock and cannot implement this two-phase save by itself. Use a narrowly overridden settings action with fresh model construction and the native Config lock/save API. Prove concurrent saves, external restores, package changes and unlock-on-error in the first implementation spike; revise and re-review this seam if the framework cannot preserve the stated checks. Process-application failure leaves valid saved settings pending; it is not a distributed transaction with Fleet. Sources O14–O15.
 
+Implemented lifecycle diagnostics record a fixed failure phase and reason in the asynchronous job and local syslog under the `alloy` tag. The settings page shows these alongside the outcome. The diagnostic phase is independent of the recovery journal. Move storage checks capacity before stopping and again on the stopped inventory, with a reserve of the larger of 5% and 16 MiB. A partial copy remains offline.
+
 ## Migration, rollback and automation
 
 Each mutating migration command holds an exclusive lock on its staged release receipt. The descriptor closes on exec so the supervisor and collector can keep running while the next command verifies delivery and commits ownership.
