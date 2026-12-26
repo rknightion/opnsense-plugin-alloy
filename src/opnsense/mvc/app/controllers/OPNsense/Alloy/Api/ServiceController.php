@@ -69,6 +69,11 @@ class ServiceController extends ApiControllerBase
         return $this->submit('stop');
     }
 
+    public function recoverAction(): array
+    {
+        return $this->submit('recover');
+    }
+
     public function moveStorageAction(): array
     {
         return $this->submit('moveStorage');

@@ -6,7 +6,7 @@
 
 case "$1" in
     start|onestart|forcestart) command=start ;;
-    stop|onestop|forcestop) command=stop ;;
+    stop|onestop|forcestop|faststop) command=stop ;;
     restart|onerestart|forcerestart) command=restart ;;
     status|onestatus) command=status ;;
     *) echo "usage: $0 {start|stop|restart|status}" >&2; exit 64 ;;

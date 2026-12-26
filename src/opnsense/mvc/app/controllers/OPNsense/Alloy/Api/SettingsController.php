@@ -8,6 +8,8 @@ use DomainException;
 use InvalidArgumentException;
 use JsonException;
 use OPNsense\Alloy\Config;
+use OPNsense\Alloy\Renderer;
+use OPNsense\Alloy\ValidationError;
 use OPNsense\Base\ApiControllerBase;
 use Throwable;
 use TypeError;
@@ -44,7 +46,16 @@ class SettingsController extends ApiControllerBase
         } catch (DomainException $error) {
             return $this->failure(409, $error->getMessage());
         } catch (InvalidArgumentException $error) {
-            return $this->failure(422, $error->getMessage());
+            $code = $error->getMessage();
+            $failure = $this->failure(422, $code);
+            if ($error instanceof ValidationError) {
+                return $failure + $error->location;
+            }
+            if (preg_match('/^(general|fleet|metrics|logs)\.([a-z_]+)$/D', $code, $field)
+                && isset(Renderer::defaults()[$field[1]][$field[2]])) {
+                $failure['field'] = $code;
+            }
+            return $failure;
         } catch (JsonException | TypeError) {
             return $this->failure(422, 'request');
         } catch (Throwable) {

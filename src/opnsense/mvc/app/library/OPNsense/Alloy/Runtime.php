@@ -277,13 +277,19 @@ final class Runtime
         if (empty($active['generation']) || !($parent = self::supervisor($active['generation']))) {
             return null;
         }
+        return self::identify($active['generation'], $parent);
+    }
+
+    private static function identify(string $generation, int $parent): ?array
+    {
         $pid = self::pid('child');
         if (!self::executable($pid, Candidates::BINARY)) {
             return null;
         }
         $line = self::command(['/bin/ps', '-ww', '-p', (string)$pid, '-o', 'ppid=', '-o', 'lstart=', '-o', 'args=']);
-        $config = Candidates::PUBLIC_DIR . '/' . $active['generation'] . '/config.alloy';
-        if (!preg_match('/^' . $parent . '\s+(.{24})\s+/', $line, $match) || !str_ends_with($line, $config)) {
+        $config = Candidates::PUBLIC_DIR . '/' . $generation . '/config.alloy';
+        if (!preg_match('/^' . $parent . '\s+(.{24})\s+/', $line, $match)
+            || !str_ends_with($line, ' ' . $config)) {
             return null;
         }
         return [$pid, $parent, $match[1]];
@@ -353,6 +359,18 @@ final class Runtime
         return self::supervisor(self::get('process')['generation'] ?? '') > 0;
     }
 
+    private static function processState(?array $child): string
+    {
+        if ($child) {
+            return 'running';
+        }
+        $generation = self::get('process')['generation'] ?? '';
+        if ($generation && self::supervisor($generation)) {
+            return 'restart-loop';
+        }
+        return $generation && self::identify($generation, 1) ? 'orphaned' : 'stopped';
+    }
+
     private static function stopped(): bool
     {
         if (self::running() || self::executable(self::pid('child'), Candidates::BINARY)) {
@@ -375,7 +393,18 @@ final class Runtime
             self::command(['/bin/kill', '-TERM', (string)$parent]);
         }
         $until = microtime(true) + ($process['timeout'] ?? 90);
+        $signalled = false;
         do {
+            // daemon may have died before forwarding TERM. Only its recorded
+            // generation, reparented to init and still the same process, qualifies.
+            if (!$signalled && !empty($process['generation']) && !self::running()) {
+                $generation = $process['generation'];
+                $orphan = self::identify($generation, 1);
+                if ($orphan && $orphan === self::identify($generation, 1)) {
+                    self::command(['/bin/kill', '-TERM', (string)$orphan[0]]);
+                    $signalled = true;
+                }
+            }
             if (self::stopped()) {
                 self::remove('process');
                 return true;
@@ -695,10 +724,14 @@ final class Runtime
                     return 'succeeded';
                 }
             } elseif ($action === 'boot' || $action === 'recover') {
-                return self::failed($journal);
+                $result = self::failed($journal);
+                return $action === 'recover' && $revision !== null && !self::get('journal') ? 'succeeded' : $result;
             } else {
                 throw new DomainException('recovery_required');
             }
+        }
+        if ($action === 'recover') {
+            throw new DomainException('no_recovery');
         }
         $active = self::get('active');
         $rejected = self::get('rejected');
@@ -740,17 +773,28 @@ final class Runtime
         $active = self::get('active');
         $child = self::child($active);
         $operation = $id ? self::get("job-$id") : [];
+        $journal = self::get('journal');
+        $recoverable = false;
+        if ($journal) {
+            try {
+                $recoverable = self::exclusive(fn() => !self::get('maintenance') && self::get('journal') === $journal);
+            } catch (DomainException) {
+                // A running operation owns the locks. Its journal is not an interruption.
+            }
+        }
         return [
             'saved_revision' => $snapshot['revision'], 'active_revision' => $active['revision'] ?? null,
-            'process' => $child ? 'running' : (self::running() ? 'restart-loop' : 'stopped'),
+            'process' => self::processState($child),
             'ready' => self::probe($active, $child),
             'health' => !$child ? 'unknown' : (self::probe($active, $child, 'healthy') ? 'healthy' : 'unhealthy'),
             'fleet' => 'unknown', 'delivery' => 'unknown',
             'restore_required' => (self::restored($snapshot) && !self::interruptedMove($snapshot)) || (bool)self::get('restore'),
             'rejected_revision' => self::get('rejected')['revision'] ?? null,
             'maintenance' => self::get('maintenance')['phase'] ?? null,
-            'recovery' => self::get('journal')['phase'] ?? null,
-            'operation' => $operation ? ['id' => $id, 'result' => $operation['result']] : null,
+            'recovery' => $journal['phase'] ?? null,
+            'recoverable' => $recoverable,
+            'operation' => $operation ? ['id' => $id, 'result' => $operation['result'],
+                'reason' => $operation['reason'] ?? null] : null,
         ];
     }
 
@@ -796,7 +840,18 @@ final class Runtime
             if (Config::snapshot()['revision'] !== $revision) {
                 throw new DomainException('stale');
             }
-            if ($action !== 'stop' && (self::get('maintenance') || self::get('journal'))) {
+            if ($action === 'recover') {
+                $journal = self::exclusive(function () {
+                    if (self::get('maintenance')) {
+                        throw new DomainException('busy');
+                    }
+                    $record = self::get('journal');
+                    if (!$record) {
+                        throw new DomainException('no_recovery');
+                    }
+                    return self::digest($record);
+                });
+            } elseif ($action !== 'stop' && (self::get('maintenance') || self::get('journal'))) {
                 throw new DomainException('busy');
             }
             if (in_array($action, ['start', 'restart', 'moveStorage'], true)
@@ -807,7 +862,8 @@ final class Runtime
             if (!$job) {
                 // Publish the job last so an interrupted write cannot look like a claim.
                 self::put("queue-$nonce", ['id' => $id]);
-                self::put("job-$id", compact('action', 'revision', 'target', 'digest', 'nonce') + ['result' => 'pending']);
+                self::put("job-$id", compact('action', 'revision', 'target', 'digest', 'nonce')
+                    + ['result' => 'pending', 'journal' => $journal ?? null]);
             }
             try {
                 $acknowledged = trim((new Backend())->configdpRun('alloy enqueue', [$nonce])) === 'queued';
@@ -838,9 +894,18 @@ final class Runtime
         unlink("$queue.claim");
         self::$request = $id;
         try {
-            $job['result'] = self::exclusive(fn() => self::operate($job['action'], $job['revision'], $job['target']));
-        } catch (DomainException) {
+            $job['result'] = self::exclusive(function () use ($job) {
+                if ($job['action'] === 'recover' && $job['journal'] !== self::digest(self::get('journal'))) {
+                    throw new DomainException('no_recovery');
+                }
+                return self::operate($job['action'], $job['revision'], $job['target']);
+            });
+        } catch (DomainException $error) {
             $job['result'] = 'conflict';
+            if (in_array($error->getMessage(), ['busy', 'stale', 'maintenance', 'restore_required',
+                'apply_required', 'unsafe_move', 'recovery_required', 'handover', 'no_recovery'], true)) {
+                $job['reason'] = $error->getMessage();
+            }
         } catch (Throwable) {
             $job['result'] = 'failed';
         }
@@ -872,7 +937,13 @@ final class Runtime
             return self::work($id);
         }
         if ($action === 'status') {
-            return self::running() ? 'running' : 'stopped';
+            return self::processState(self::child(self::get('active')));
+        }
+        if ($action === 'wait-retain') {
+            Candidates::verify($id);
+            self::waitForPackages();
+            self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'retain-current']);
+            return 'succeeded';
         }
         if ($action === 'wait-reconcile') {
             // The first post-hook may still be executing the previous plugin.
@@ -977,11 +1048,24 @@ final class Runtime
         } catch (Throwable $error) {
             // No package has been replaced when the first pre-hook fails.
             if (!$marker['running'] || self::running() || self::resume($marker['active'])) {
-                self::remove('maintenance');
+                self::completeMaintenance($marker);
             }
             throw $error;
         }
         return $marker;
+    }
+
+    /** Release only the terminal transaction's staging files. Retry on the next retain or plan. */
+    private static function completeMaintenance(array $marker): void
+    {
+        self::remove('maintenance');
+        if (!empty($marker['plan'])) {
+            try {
+                self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'cleanup-plans', $marker['id']]);
+            } catch (Throwable) {
+                error_log('Alloy package staging cleanup deferred');
+            }
+        }
     }
 
     private static function reconcile(array $marker, bool $rollback): string
@@ -1021,11 +1105,12 @@ final class Runtime
                     $active['binary'] = $binary;
                 }
             }
+            self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'retain-current', $marker['id']]);
             self::put('active', $active);
             if ($marker['running']) {
                 Candidates::check(self::resume($active));
             }
-            self::remove('maintenance');
+            self::completeMaintenance($marker);
             return 'succeeded';
         } catch (Throwable $error) {
             $marker['phase'] = 'rollback-required';
@@ -1059,6 +1144,7 @@ final class Runtime
                 self::put('ownership', ['owner' => 'plugin']);
             }
             self::remove('active');
+            self::detach('wait-retain', Candidates::nonce());
             return 'succeeded';
         }
         if ($action === 'pre-deinstall') {
@@ -1076,6 +1162,10 @@ final class Runtime
             $plan = [];
         }
         self::checkPlan($plan, $name);
+        if ($action === 'pre-upgrade') {
+            self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'check-schema',
+                (string)getenv('ALLOY_SCHEMA_MIN'), (string)getenv('ALLOY_SCHEMA_MAX')]);
+        }
         if (!$marker && $action === 'pre-upgrade') {
             $marker = self::backup($plan);
         }

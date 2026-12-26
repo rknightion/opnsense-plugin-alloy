@@ -10,7 +10,10 @@ const PRIVATE_DIR = '/var/db/alloy-plugin/private';
 const MAINTENANCE = PRIVATE_DIR . '/maintenance.json';
 const PACKAGES = ['alloy-runtime', 'os-alloy'];
 const PKG = '/usr/local/sbin/pkg';
+const PGREP = '/bin/pgrep';
 const CONTROL = '/usr/local/opnsense/scripts/OPNsense/Alloy/control.php';
+const MODEL = '/usr/local/opnsense/mvc/app/models/OPNsense/Alloy/Alloy.xml';
+const PENDING = PRIVATE_DIR . '/upgrade-plan.json';
 
 function requireRecovery(bool $condition, string $message): void
 {
@@ -28,10 +31,14 @@ function execute(array $args, int $expected = 0): string
     return trim($output);
 }
 
-function exclusive(string $file)
+function exclusive(string $file, int $wait = 0)
 {
     $fd = fopen(PRIVATE_DIR . "/$file.lock", 'ce');
-    requireRecovery(flock($fd, LOCK_EX | LOCK_NB), 'Another operation is active');
+    $deadline = time() + $wait;
+    while (!flock($fd, LOCK_EX | LOCK_NB)) {
+        requireRecovery(time() < $deadline, 'Another operation is active');
+        usleep(100000);
+    }
     return $fd;
 }
 
@@ -91,41 +98,146 @@ function verifyPackage(string $name, string $version, string $file): void
     execute([PKG, 'check', '-s', $name]);
 }
 
-// Run outside pkg against trusted, release-verified artifacts. The hooks
-// subsequently use this private receipt without starting another pkg process.
-function retain(string $source): void
+// The release builder checks the declared bounds without an installed model.
+// On the appliance both staged packages must accept the existing model.
+function installedSchema(): string
 {
-    $maintenance = exclusive('maintenance');
-    $service = exclusive('service');
-    requireRecovery(!file_exists(MAINTENANCE), 'Maintenance is already active');
+    $model = simplexml_load_file(MODEL, options: LIBXML_NONET);
+    requireRecovery($model !== false && count($model->version) === 1, 'Cannot read installed model schema');
+    return (string)$model->version;
+}
+
+function checkSchema(string $min, string $max, ?string $model): void
+{
+    $model ??= $min;
+    foreach ([$min, $max, $model] as $version) {
+        requireRecovery(preg_match('/^\d+\.\d+\.\d+$/D', $version) === 1, 'Invalid model schema version');
+    }
+    requireRecovery(version_compare($min, $model, '<=') && version_compare($model, $max, '<='),
+        'Incompatible model schema');
+}
+
+// Only run outside a package transaction. Retain both archives before
+// publishing a single new receipt. Recovery snapshots have their own hard links.
+function retainPair(array $installed, ?string $source = null, ?array $expected = null, bool $standalone = false): void
+{
+    if ($standalone) {
+        // Serialize background workers. A coordinator holding maintenance
+        // must never wait for a worker that will itself need that lock.
+        $retention = exclusive('retention');
+    }
     $dir = PRIVATE_DIR . '/packages';
     if (!is_dir($dir)) {
         mkdir($dir, 0700);
     }
     privatePath($dir);
-    $receipt = [];
-    foreach (installedPair() as $name => $version) {
-        $base = "$name-$version.pkg";
-        $tmp = "$dir/" . bin2hex(random_bytes(8)) . ".pkg";
-        copy("$source/$base", $tmp);
-        chmod($tmp, 0600);
-        verifyPackage($name, $version, $tmp);
-        $receipt[$base] = hash_file('sha256', $tmp);
-        rename($tmp, "$dir/$base");
+    $previous = file_exists("$dir/receipt.json") ? readRecord("$dir/receipt.json") : [];
+    $stage = "$dir/.retain-" . bin2hex(random_bytes(8));
+    mkdir($stage, 0700);
+    try {
+        $receipt = [];
+        foreach ($installed as $name => $version) {
+            $base = "$name-$version.pkg";
+            $saved = "$dir/$base";
+            if (($source === null || $expected !== null) && isset($previous[$base]) && is_file($saved)) {
+                privatePath($saved);
+                if (hash_file('sha256', $saved) === $previous[$base]) {
+                    verifyPackage($name, $version, $saved);
+                    $receipt[$base] = $previous[$base];
+                    continue;
+                }
+            }
+            $tmp = "$stage/$base";
+            if ($source === null) {
+                // Fresh install or direct Firmware update. Never archive a modified installation.
+                execute([PKG, 'check', '-s', $name]);
+                execute([PKG, 'create', '-l', '3', '-o', $stage, $name]);
+            } else {
+                $file = "$source/$base";
+                requireRecovery(is_file($file) && !is_link($file) && fileowner($file) === 0 && !(fileperms($file) & 0022),
+                    'Use a root-controlled package archive');
+                if ($expected !== null) {
+                    // The planned pair and the restore snapshot are already private and on this filesystem.
+                    privatePath($file);
+                    link($file, $tmp);
+                } else {
+                    copy($file, $tmp);
+                }
+            }
+            if ($expected === null) {
+                chmod($tmp, 0600);
+            }
+            verifyPackage($name, $version, $tmp);
+            $receipt[$base] = hash_file('sha256', $tmp);
+            requireRecovery($expected === null || $receipt[$base] === ($expected[$base] ?? null), 'Recovery archive changed');
+        }
+        if ($standalone) {
+            // Repacking the runtime takes time. Do not block Apply or a live
+            // migration while building it. Recheck ownership of the transaction
+            // and the installed pair once the coordinator locks are available.
+            $maintenance = exclusive('maintenance', 60);
+            $service = exclusive('service');
+            requireRecovery(!file_exists(MAINTENANCE), 'Maintenance is already active');
+            execute([PGREP, '-x', 'pkg|pkg-static'], 1);
+            requireRecovery(installedPair() === $installed, 'Installed pair changed during retention');
+        }
+        foreach (array_keys($receipt) as $base) {
+            if (is_file("$stage/$base")) {
+                rename("$stage/$base", "$dir/$base");
+            }
+        }
+        record("$dir/receipt.json", $receipt);
+        if ($standalone) {
+            cleanupPlans();
+        }
+    } finally {
+        foreach (glob("$stage/*") as $file) {
+            unlink($file);
+        }
+        rmdir($stage);
     }
-    record("$dir/receipt.json", $receipt);
+}
+
+function retain(?string $source, string $id = ''): void
+{
+    $expected = null;
+    if ($id === '') {
+        requireRecovery(!file_exists(MAINTENANCE), 'Maintenance is already active');
+        if ($source !== null) {
+            $source = realpath($source);
+            requireRecovery($source !== false && is_dir($source) && fileowner($source) === 0 && !(fileperms($source) & 0022),
+                'Use a root-controlled package directory');
+        }
+    } else {
+        // The deferred coordinator already owns the maintenance and service locks.
+        $marker = readRecord(MAINTENANCE);
+        requireRecovery($marker['id'] === $id && in_array($marker['phase'], ['upgrading', 'restoring'], true),
+            'Wrong maintenance operation');
+        if ($marker['phase'] === 'restoring') {
+            $source = PRIVATE_DIR . "/recovery/$id";
+            $expected = readRecord("$source/snapshot.json")['hashes'];
+        } elseif (!empty($marker['plan'])) {
+            requireRecovery($marker['plan']['id'] === $id, 'Wrong plan ID');
+            $source = PRIVATE_DIR . "/plan-$id";
+            $expected = [];
+            foreach ($marker['plan']['packages'] as $name => $package) {
+                $expected[$name . '-' . $package['version'] . '.pkg'] = $package['sha256'];
+            }
+        }
+    }
+    execute([PGREP, '-x', 'pkg|pkg-static'], 1);
+    retainPair(installedPair(), $source, $expected, standalone: $id === '');
     echo "Retained verified package pair\n";
 }
 
 // Plans describe an already authenticated release. The adapter passes these
 // private copies to pkg so a later change to DIST cannot redirect the update.
-const PENDING = PRIVATE_DIR . '/upgrade-plan.json';
-
-function validateTargets(array $manifests): array
+function validateTargets(array $manifests, ?string $model = null): array
 {
     $versions = [];
     foreach (PACKAGES as $name) {
         $manifest = $manifests[$name];
+        checkSchema($manifest['annotations']['alloy_schema_min'] ?? '', $manifest['annotations']['alloy_schema_max'] ?? '', $model);
         $version = $manifest['version'];
         requireRecovery($manifest['name'] === $name && preg_match('/^\d+\.\d+\.\d+(?:_\d+)?$/D', $version) === 1
             && $manifest['abi'] === 'FreeBSD:15:amd64' && $manifest['prefix'] === '/usr/local'
@@ -157,17 +269,49 @@ function checkTargets(array $plan, array $installed): void
     }
 }
 
-function discardPlan(array $plan): void
+// A terminal operation can be interrupted after any unlink. Only recognised
+// files in this plan's private directory may be removed, including on retry.
+function removePlanFiles(string $id): void
 {
-    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $plan['id']) === 1, 'Invalid plan ID');
-    $dir = PRIVATE_DIR . '/plan-' . $plan['id'];
+    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $id) === 1, 'Invalid plan ID');
+    $dir = PRIVATE_DIR . "/plan-$id";
+    if (!file_exists($dir) && !is_link($dir)) {
+        return;
+    }
     privatePath($dir);
-    unlink(PENDING);
-    foreach ($plan['packages'] as $package) {
-        requireRecovery(dirname($package['path']) === $dir, 'Wrong plan archive');
-        unlink($package['path']);
+    $files = array_diff(scandir($dir), ['.', '..']);
+    foreach ($files as $file) {
+        requireRecovery(preg_match('/^(alloy-runtime|os-alloy)-\d+\.\d+\.\d+(?:_\d+)?\.pkg$/D', $file) === 1
+            && is_file("$dir/$file"), 'Unexpected staged plan contents');
+        privatePath("$dir/$file");
+    }
+    foreach ($files as $file) {
+        unlink("$dir/$file");
     }
     rmdir($dir);
+}
+
+function cleanupPlans(?string $finished = null): void
+{
+    requireRecovery(!file_exists(MAINTENANCE), 'Maintenance is already active');
+    $pending = file_exists(PENDING) ? readRecord(PENDING)['id'] : null;
+    if ($finished !== null) {
+        requireRecovery($pending !== $finished, 'Plan is still pending');
+        removePlanFiles($finished);
+        return;
+    }
+    // A later plan or retention call holds both locks. Retry interrupted
+    // cleanups, including old plan directories left by earlier releases.
+    foreach (glob(PRIVATE_DIR . '/plan-*', GLOB_ONLYDIR) as $dir) {
+        $id = substr(basename($dir), 5);
+        if ($id !== $pending && preg_match('/^[a-f0-9]{32}$/D', $id)) {
+            try {
+                removePlanFiles($id);
+            } catch (Throwable) {
+                error_log('Alloy could not clean a previous package plan');
+            }
+        }
+    }
 }
 
 function planUpdate(string $action, string $argument): void
@@ -175,28 +319,25 @@ function planUpdate(string $action, string $argument): void
     $maintenance = exclusive('maintenance');
     $service = exclusive('service');
     requireRecovery(!file_exists(MAINTENANCE), 'Maintenance is already active');
-    execute(['/bin/pgrep', '-x', 'pkg|pkg-static'], 1);
+    execute([PGREP, '-x', 'pkg|pkg-static'], 1);
     if (file_exists(PENDING)) {
         $pending = readRecord(PENDING);
         if ($action === 'cancel-plan') {
             requireRecovery(hash_equals($pending['id'], $argument), 'Wrong pending plan ID');
-            discardPlan($pending);
+            removePlanFiles($pending['id']);
+            unlink(PENDING);
             return;
         }
         requireRecovery($pending['expires'] < time(), 'Another package plan is pending');
-        discardPlan($pending);
+        removePlanFiles($pending['id']);
+        unlink(PENDING);
     }
     requireRecovery($action === 'plan', 'No pending plan');
+    cleanupPlans();
     $owner = PRIVATE_DIR . '/ownership.json';
     requireRecovery(!file_exists($owner) || readRecord($owner)['owner'] === 'plugin', 'Plugin does not own this installation');
     $installed = installedPair();
-    $retained = PRIVATE_DIR . '/packages';
-    $receipt = readRecord("$retained/receipt.json");
-    foreach ($installed as $name => $version) {
-        $base = "$name-$version.pkg";
-        privatePath("$retained/$base");
-        requireRecovery(hash_file('sha256', "$retained/$base") === $receipt[$base], 'Retain the installed pair before planning');
-    }
+    retainPair($installed);
     requireRecovery($argument !== '', 'Supply a directory containing the target pair');
     $source = realpath($argument);
     requireRecovery($source !== false && is_dir($source) && fileowner($source) === 0 && !(fileperms($source) & 0022),
@@ -230,7 +371,7 @@ function planUpdate(string $action, string $argument): void
             $manifests[$name] = json_decode(execute(['/usr/bin/tar', '-xOf', $path, '+MANIFEST']), true, flags: JSON_THROW_ON_ERROR);
             $plan['packages'][$name] = compact('path', 'version', 'sha256');
         }
-        $versions = validateTargets($manifests);
+        $versions = validateTargets($manifests, installedSchema());
         requireRecovery($versions !== $installed, 'The requested pair is already installed');
         foreach ($versions as $name => $version) {
             requireRecovery($plan['packages'][$name]['version'] === $version
@@ -349,7 +490,7 @@ function restore(string $dir, array $marker): void
         verifyPackage($name, $snapshot['versions'][$name], $file);
     }
     requireRecovery(readRecord(MAINTENANCE) === $marker, 'Maintenance ownership changed');
-    execute(['/usr/bin/pgrep', '-x', 'alloy'], 1);
+    execute([PGREP, '-x', 'alloy'], 1);
     if ($snapshot['storage'] !== null) {
         restoreState($dir, $snapshot['storage'], $id);
     }
@@ -369,15 +510,27 @@ try {
     requireRecovery(PHP_OS === 'FreeBSD', 'Requires FreeBSD');
     privatePath(PRIVATE_DIR);
     [$script, $action, $argument] = $argv + [1 => '', 2 => ''];
+    if ($action === 'check-schema') {
+        checkSchema($argument, $argv[3] ?? '', installedSchema());
+        exit(0);
+    }
     if (in_array($action, ['plan', 'cancel-plan'], true)) {
         planUpdate($action, $argument);
         exit(0);
     }
-    if ($action === 'retain' && is_dir($argument)) {
-        retain($argument);
+    if (($action === 'retain-current' && $argument === '') || ($action === 'retain' && is_dir($argument))) {
+        retain($action === 'retain' ? $argument : null);
         exit(0);
     }
-    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $argument) === 1, 'Use retain DIR, plan DIR, cancel-plan ID, backup ID or restore ID');
+    requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $argument) === 1, 'Use retain-current, retain DIR, plan DIR, cancel-plan ID, backup ID or restore ID');
+    if ($action === 'retain-current') {
+        retain(null, $argument);
+        exit(0);
+    }
+    if ($action === 'cleanup-plans') {
+        cleanupPlans($argument);
+        exit(0);
+    }
     if ($action === 'verify-plan') {
         // Called only by the deferred worker, which holds the recovery lock.
         $marker = readRecord(MAINTENANCE);
@@ -387,13 +540,13 @@ try {
     }
     $recovery = exclusive('recovery');
     if ($action === 'restore') {
-        execute(['/usr/bin/pgrep', '-x', 'pkg|pkg-static'], 1);
+        execute([PGREP, '-x', 'pkg|pkg-static'], 1);
     }
     $marker = readRecord(MAINTENANCE);
     $dir = PRIVATE_DIR . "/recovery/$argument";
     privatePath($dir);
     requireRecovery($marker['id'] === $argument && $marker['backup'] === $dir, 'Wrong maintenance operation');
-    execute(['/usr/bin/pgrep', '-x', 'alloy'], 1);
+    execute([PGREP, '-x', 'alloy'], 1);
     match ($action) {
         'backup' => backup($dir, $marker),
         'restore' => restore($dir, $marker),

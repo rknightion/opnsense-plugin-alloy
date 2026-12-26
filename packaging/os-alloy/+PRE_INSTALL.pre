@@ -14,7 +14,7 @@ if [ "${PKG_UPGRADE:-}" = true ]; then
     exec /usr/local/bin/php /usr/local/opnsense/scripts/OPNsense/Alloy/control.php pre-upgrade
 fi
 
-for file in /usr/local/etc/rc.d/alloy /usr/local/etc/inc/plugins.inc.d/alloy.inc /usr/local/etc/rc.syshook.d/start/50-alloy; do
+for file in /usr/local/etc/rc.d/alloy /usr/local/etc/inc/plugins.inc.d/alloy.inc /usr/local/etc/rc.syshook.d/start/50-alloy /usr/local/etc/rc.syshook.d/stop/50-alloy; do
     if [ -e "$file" ] || [ -L "$file" ]; then
         echo "An Alloy service is already present" >&2
         exit 1
