@@ -32,6 +32,22 @@ function boot(string $expected): void
     expect($result === $expected && $exit === (int)($expected !== 'succeeded'), "Boot expected $expected, got $result");
 }
 
+// Inspect a fresh CLI process. The fixture itself has already loaded the legacy configuration.
+$inspect = <<<'PHP'
+register_shutdown_function(static function () {
+    if (!in_array('/usr/local/etc/inc/config.inc', get_included_files(), true)
+        && class_exists(OPNsense\Alloy\Runtime::class, false) && class_exists(OPNsense\Alloy\Candidates::class, false)) {
+        echo "mvc\n";
+    }
+});
+require '/usr/local/opnsense/scripts/OPNsense/Alloy/control.php';
+PHP;
+$probe = proc_open([PHP_BINARY, '-r', $inspect, 'status'], [STDIN, ['pipe', 'w'], STDERR], $pipes);
+$output = stream_get_contents($pipes[1]);
+fclose($pipes[1]);
+expect(proc_close($probe) === 0 && trim($output) === "running\nmvc", 'CLI status required legacy configuration');
+echo "Fresh CLI loaded the runtime and candidates without legacy configuration\n";
+
 $dir = Candidates::PRIVATE_DIR;
 $old = Candidates::read("$dir/active.json");
 $before = Config::snapshot();

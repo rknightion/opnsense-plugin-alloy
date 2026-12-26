@@ -14,6 +14,10 @@ This design record covers package management, local process configuration and Fl
 
 ## Editing and performance
 
+The CLI uses the OPNsense MVC loader for process status, dispatch, validation, stop and package waits. Validation resolves certificates through the core configuration object on demand. Model writes and package operations that need legacy bindings retain their normal bootstrap.
+
+Directory setup checks ownership and permissions on each call. It repairs a changed local group or mode and rejects unsafe writable directories. Disposable validation inputs use closed, atomically renamed files without forcing them to disk. Apply generations, queues, journals, receipts and recovery files retain file and directory synchronisation.
+
 The settings form asks Set to return a pending state decision when required. An ordinary save runs Alloy validation once. Binary and certificate checks still surround enabled writes. Apply checks the staged generation again. A validation-only generation needs no launch digest. Only one status read runs per open settings page, with a follow-up read if the operation changes. The [form](operations.md#first-configuration) keeps keyboard focus on the current task and makes state-plan expiry explicit.
 
 ## Cloud diagnostics

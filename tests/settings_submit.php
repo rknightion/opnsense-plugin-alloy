@@ -112,7 +112,26 @@ function fileowner(string $file): int
 
 function chgrp(string $file, string $group): bool
 {
+    $GLOBALS['groups'][$file] = ['wheel' => 0, 'alloy' => 1123][$group];
+    $GLOBALS['metadata'][] = ['group', $file];
     return is_file($file) || is_dir($file);
+}
+
+function filegroup(string $file): int
+{
+    return $GLOBALS['groups'][$file] ?? 0;
+}
+
+function chmod(string $file, int $mode): bool
+{
+    $GLOBALS['metadata'][] = ['mode', $file];
+    return \chmod($file, $mode);
+}
+
+function fsync($stream): bool
+{
+    $GLOBALS['flushes'][] = stream_get_meta_data($stream)['uri'];
+    return empty($GLOBALS['failSync']) && \fsync($stream);
 }
 
 function hash_file(string $algorithm, string $file): string
@@ -160,14 +179,52 @@ try {
     // Relocate only the fixed appliance paths. No runtime override is exposed.
     file_put_contents("$dir/Candidates.php", strtr(file_get_contents("$library/Candidates.php"), [
         '/var/db/alloy-plugin' => "$dir/plugin", '/usr/local/bin/alloy' => "$dir/binary",
+        '/etc/group' => "$dir/group",
     ]));
+    file_put_contents("$dir/group", "wheel:*:0:root\nalloy:*:1123:\n");
     require "$dir/Candidates.php";
     file_put_contents(Candidates::BINARY, 'binary-A');
+    Candidates::init();
+    $metadata = $flushes = [];
+    Candidates::init();
+    if ($metadata || $flushes) {
+        throw new LogicException('Unchanged directories were rewritten');
+    }
+    $groups[Candidates::PRIVATE_DIR] = 1123;
+    \chmod(Candidates::PUBLIC_DIR, 0700);
+    Candidates::init();
+    Candidates::check($metadata === [['mode', Candidates::PUBLIC_DIR], ['group', Candidates::PRIVATE_DIR]]
+        && $groups[Candidates::PRIVATE_DIR] === 0 && (fileperms(Candidates::PUBLIC_DIR) & 07777) === 0750);
+    \chmod(Candidates::PRIVATE_DIR, 0770);
+    try {
+        Candidates::init();
+        throw new LogicException('Unsafe group-writable directory accepted');
+    } catch (\RuntimeException $error) {
+        Candidates::check($error->getMessage() === 'alloy_backend');
+    }
+    \chmod(Candidates::PRIVATE_DIR, 0700);
+    echo "Unchanged directory metadata left alone. Safe drift repaired and unsafe permissions refused\n";
+    $marker = Candidates::PRIVATE_DIR . '/fixture.json';
+    Candidates::write($marker, ['state' => 'original']);
+    $failSync = true;
+    try {
+        Candidates::write($marker, ['state' => 'updated']);
+        throw new LogicException('A failed durable write replaced the original state');
+    } catch (\RuntimeException $error) {
+        Candidates::check($error->getMessage() === 'alloy_backend');
+    } finally {
+        $failSync = false;
+    }
+    Candidates::check(Candidates::read($marker) === ['state' => 'original'] && glob("$marker.*") === []);
     $core = Core::getInstance();
     $local = json_decode(file_get_contents(__DIR__ . '/fixtures/local.json'), true, flags: JSON_THROW_ON_ERROR);
     $initial = ['expected_revision' => '0', 'alloy' => $local];
+    $flushes = [];
     $review = Config::submit('validate', $initial);
     Candidates::check($review['validated'] && !isset($review['state_plan']) && !$core->saves);
+    if ($flushes) {
+        throw new LogicException('Transient validation forced ' . count($flushes) . ' disk flushes');
+    }
     $saved = Config::submit('set', $initial);
     Candidates::check($saved['result'] === 'saved' && $core->saves === 1);
     countWork('Explicit validate then set', 2, 2);
@@ -243,7 +300,14 @@ try {
     countWork('Retain decision', 2, 4);
 
     $generation = Candidates::nonce();
+    $flushes = [];
     $prepared = Candidates::prepare(Config::snapshot(), $generation, '/var/db/alloy/test');
+    foreach (['config.alloy', 'runtime.json', 'environment.json', 'snapshot.json'] as $name) {
+        Candidates::check(count(array_filter($flushes, fn($file) => str_contains($file, "/$generation/$name."))) === 1);
+    }
+    Candidates::check(in_array(Candidates::PRIVATE_DIR . "/$generation", $flushes, true)
+        && in_array(Candidates::PUBLIC_DIR . "/$generation", $flushes, true));
+    echo "Transient validation used no flushes. Apply flushed both files and directories\n";
     Candidates::check($prepared['binary'] === hash('sha256', 'binary-B')
         && $prepared['dependencies'] === Candidates::dependencies(Config::snapshot()));
     Candidates::discard($generation);

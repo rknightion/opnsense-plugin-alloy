@@ -35,6 +35,8 @@ Before release, demonstrate fresh installation, UI and API parity, collector enr
 
 ## Offline acceptance
 
+The lifecycle test checks that a fresh CLI status process can identify the running collector without loading the legacy configuration. To compare timings, alternate the old and new control scripts on the same isolated guest with the same installed libraries. Check the exit code and process state each time. Discard warm-up runs and report the median and 95th percentile separately for running and stopped collectors.
+
 Use a disconnected, disposable OPNsense 26.7 amd64 guest. The checks change settings and start a collector.
 
 1. Start from a cold clone with inherited identities removed, external interfaces disconnected and loopback available. Disable automatic start and backup of the clone on the host. Keep a clean snapshot. Check the installed release with `opnsense-version -a`, `freebsd-version -ku` and `php -v`. The target is FreeBSD 15.1 amd64 with PHP 8.5 and pcntl.
