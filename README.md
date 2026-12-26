@@ -1,2 +1,13 @@
-# opnsense-plugin-alloy
-OPNsense plugin for Grafana Alloy
+# Grafana Alloy for OPNsense
+
+This independent plugin is in development for OPNsense 26.7 on FreeBSD 15 amd64.
+It aims to manage Grafana Alloy through pkg, the OPNsense settings page and its API.
+Fleet Management owns the pipelines in Fleet mode. Local mode provides guided
+Prometheus and Loki settings with per-block customisation.
+
+There is no qualified release yet. See the [design](docs/design.md) for the
+package and migration plan and [testing guide](docs/testing.md) for the proof required.
+
+Run `just` to list tasks and `just check` for portable checks.
+The plugin uses the [BSD 2-Clause licence](LICENSE). The separately packaged
+Alloy runtime retains its upstream licence.
