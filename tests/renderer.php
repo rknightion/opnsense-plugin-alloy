@@ -128,7 +128,19 @@ expectRender(!isset(Renderer::render($shared)['environment']['GCLOUD_RW_API_KEY'
 $shared['fleet']['share_token'] = true;
 expectRender(Renderer::render($shared)['environment']['GCLOUD_RW_API_KEY'] === 'ENROL_CANARY', 'Explicit sharing');
 
+$windows = $fleet;
+$windows['customisations'][$uuid]['text'] = str_replace("\n", "\r\n", $fleet['customisations'][$uuid]['text']);
+$windowsResult = Renderer::render($windows);
+expectRender(str_replace("\r\n", "\n", $windowsResult['config']) === Renderer::render($fleet)['config'],
+    'Windows line endings');
+$raw = $local;
+$raw['customisations'][$uuid] = ['target' => 'local.additional', 'order' => 3,
+    'text' => "declare \"example\" {\n  export \"message\" {\n    value = `one\ntwo`\n  }\n}"];
+$rawResult = Renderer::render($raw);
+expectRender(str_contains($rawResult['config'], "value = `one\ntwo`"), 'Preserve a raw string');
 foreach (['} logging {' => 'escape', '/*' => 'comment', '"abc' => 'string', 'nested {' => 'braces',
+    "// first\r// second" => 'newline',
+    "\"one\ntwo\"" => 'string', "\"one\\\r\ntwo\"" => 'string', "/* first\rsecond */" => 'newline',
     'tls_config { insecure_skip_verify = true }' => 'tls'] as $text => $category) {
     $bad = $fleet;
     $bad['customisations'][$uuid]['text'] = $text;
@@ -214,7 +226,7 @@ if ($binary) {
     $managed = array_map(fn($arg) => explode('=', substr($arg, 2), 2)[0], $r['arguments']);
     $classified = array_merge($managed, array_keys(Catalogue::flags()), Catalogue::EXCLUDED_FLAGS);
     expectRender(!array_diff($matches[1], $classified) && !array_diff($classified, $matches[1]), 'Alloy option inventory drift');
-    foreach ([$r, $localResult, $fleetMarked, $localMarked] as $rendered) {
+    foreach ([$r, $windowsResult, $rawResult, $localResult, $fleetMarked, $localMarked] as $rendered) {
         validateDocument($binary, $rendered);
     }
     $fleet['customisations'][$uuid]['text'] = 'id = "duplicate"';

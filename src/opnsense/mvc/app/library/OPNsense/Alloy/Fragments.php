@@ -11,13 +11,14 @@ final class Fragments
     /** Guard the containing block. Alloy validates the resulting syntax and component schemas. */
     public static function check(string $text, bool $fleet, bool $standalone): void
     {
+        Catalogue::check(preg_match('/\r(?!\n)/', $text) === 0, 'fragment.newline');
         $depth = 0;
         $length = strlen($text);
         for ($i = 0; $i < $length; $i++) {
             $c = $text[$i];
             $next = $text[$i + 1] ?? '';
             if ($c === '/' && $next === '/') {
-                $i += strcspn($text, "\r\n", $i);
+                $i += strcspn($text, "\n", $i);
             } elseif ($c === '/' && $next === '*') {
                 $end = strpos($text, '*/', $i + 2);
                 Catalogue::check($end !== false, 'fragment.comment');
@@ -27,6 +28,9 @@ final class Fragments
                 while (++$i < $length && $text[$i] !== $c) {
                     if ($c === '"' && $text[$i] === '\\') {
                         $i++;
+                    }
+                    if ($c === '"') {
+                        Catalogue::check($i < $length && $text[$i] !== "\n" && $text[$i] !== "\r", 'fragment.string');
                     }
                 }
                 Catalogue::check($i < $length, 'fragment.string');
