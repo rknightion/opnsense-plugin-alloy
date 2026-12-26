@@ -52,6 +52,11 @@ foreach (['prepared', 'stopping', 'stopped', 'promoted', 'starting'] as $phase) 
     if (in_array($phase, ['promoted', 'starting'], true)) {
         Candidates::write("$dir/active.json", $new);
     }
+    if ($phase === 'starting') {
+        expect(Runtime::control('start', '') === 'succeeded' && Runtime::status()['ready'],
+            'Unable to leave a live candidate for recovery');
+        $initialPid = trim(file_get_contents("$dir/child.pid"));
+    }
     Candidates::write("$dir/journal.json", compact('phase', 'old', 'new') + ['running' => true]);
     boot('failed-restored');
     $status = Runtime::status();

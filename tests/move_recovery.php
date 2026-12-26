@@ -49,6 +49,7 @@ final class Config
 final class Candidates
 {
     public const PRIVATE_DIR = MOVE_DIR;
+    public const BINARY = MOVE_DIR . '/alloy';
 
     public static function init(): void {}
     public static function sync(string $dir): void {}

@@ -127,6 +127,9 @@ try {
         } catch (Interrupted) {
             Candidates::$interrupt = '';
         }
+        // A later edit can change the saved revision without changing the UUID.
+        // Boot still has no authority to finish the interrupted allocation.
+        refuse(fn() => $method->invoke(null, ['revision' => 'later'] + $snapshot, true, true));
         $asRoot = $snapshot;
         $asRoot['alloy']['general']['user'] = 'root';
         refuse(fn() => $method->invoke(null, $asRoot, true));

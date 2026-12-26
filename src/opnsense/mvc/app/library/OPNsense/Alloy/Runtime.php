@@ -480,7 +480,7 @@ final class Runtime
             && scandir($path) === ['.', '..']);
     }
 
-    private static function state(array $snapshot, bool $create): void
+    private static function state(array $snapshot, bool $create, bool $boot = false): void
     {
         $path = self::statePath($snapshot);
         $model = $snapshot['alloy'];
@@ -488,6 +488,7 @@ final class Runtime
         $marker = 'state-' . $snapshot['state'];
         $expected = ['storage' => $path, 'identity' => self::identity($model), 'user' => $user];
         $record = self::get($marker);
+        Candidates::check(!$boot || !isset($record['allocation']));
         if ($create && (!$record || isset($record['allocation']))) {
             self::allocate($marker, $expected, $record);
             $record = $expected;
@@ -645,7 +646,7 @@ final class Runtime
                 Candidates::write(self::DIR . "/$id/snapshot.json", $snapshot);
             }
             if ($enabled) {
-                self::state($snapshot, true);
+                self::state($snapshot, true, $boot);
             }
             self::phase($transaction, 'promoted');
             self::put('active', $new);
