@@ -273,7 +273,11 @@ function migrateGuest(bool $daemon): void
     }
     $layout = LegacyLayout::parse($rc, $config, $environment);
     $legacyStorage = $daemon ? '/data-alloy' : '/var/db/alloy-test';
-    $pluginStorage = $daemon ? '/var/db/alloy' : $legacyStorage;
+    $storage = getenv('ALLOY_LAB_STORAGE');
+    verifyLab($storage === false || ($daemon && $storage === '/alloy-queue/collector'
+        && is_dir('/alloy-queue') && !file_exists($storage)), 'Expected a fresh supervised fixture storage root');
+    $destination = $storage === false ? [] : [$storage];
+    $pluginStorage = $storage ?: ($daemon ? '/var/db/alloy' : $legacyStorage);
     mkdir('/usr/local/etc/alloy', 0700);
     mkdir($legacyStorage, 0700);
     file_put_contents(LegacyLayout::RC, $rc);
@@ -309,7 +313,7 @@ function migrateGuest(bool $daemon): void
         $host->restart($layout);
         $host->ready($layout);
         awaitMetric($dir, "legacy-$id");
-        $report = $cli('preflight');
+        $report = $cli('preflight', ...$destination);
         verifyLab($report['running'] && $report['reporting'] === $daemon && $report['collector'] === $id
             && $report['endpoint'] === $url && $report['storage'] === $legacyStorage
             && !str_contains(json_encode($report), "enrol-$id"), 'Preflight mismatch');
@@ -318,7 +322,7 @@ function migrateGuest(bool $daemon): void
                 && !$report['shared_write_credential'] && count($report['removed_writers']) === 2, 'Unexpected daemon migration proposal');
             echo "Independent remote metrics and log writers verified before handover\n";
         }
-        $result = $cli('handover', $report['trust'], $report['confirm_remote_writers'] ?? '');
+        $result = $cli('handover', $report['trust'], $report['confirm_remote_writers'] ?? '', ...$destination);
         verifyLab($result['running'] && $result['owner'] === 'handover', 'Unexpected ownership after migration');
         awaitMetric($dir, "plugin-$id");
         if ($daemon) {
@@ -347,7 +351,7 @@ function migrateGuest(bool $daemon): void
         verifyLab($cli('rollback', $result['operation'])['owner'] === 'legacy', 'Legacy rollback failed');
         verifyLab(!file_exists("$private/journal.json"), 'Rollback retained the interrupted Apply journal');
         awaitMetric($dir, "restored-$id");
-        $intervening = glob("/var/db/.alloy-{$result['operation']}/intervening/*/plugin-marker");
+        $intervening = glob(dirname($pluginStorage) . "/.alloy-{$result['operation']}/intervening/*/plugin-marker");
         verifyLab(count($intervening) === 1 && file_get_contents($intervening[0]) === $id
             && file_get_contents("$legacyStorage/legacy-marker") === $id
             && !file_exists("$legacyStorage/plugin-marker") && file_get_contents(LegacyLayout::ENV) === $environment
