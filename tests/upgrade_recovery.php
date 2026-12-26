@@ -15,12 +15,22 @@ function fixtureHelper(string $root): void
         "PHP_OS === 'FreeBSD'" => 'PHP_OS === ' . var_export(PHP_OS, true),
         '/var/db/alloy-plugin/private' => "$root/private",
         '/usr/local/sbin/pkg' => "$root/pkg",
-        '/bin/pgrep' => '/usr/bin/false',
+        '/bin/pgrep' => "$root/pgrep",
         '/usr/local/opnsense/mvc/app/models/OPNsense/Alloy/Alloy.xml' => "$root/Alloy.xml",
         'file_get_contents("/usr/local/share/' => 'file_get_contents("' . $root . '/share/',
         "hash_file('sha256', '/usr/local/bin/alloy')" => "hash_file('sha256', '$root/alloy')",
         'fileowner(' => 'fixtureOwner(',
     ]) . "\nfunction fixtureOwner(string \$file): int { return fileowner(\$file) - posix_geteuid(); }\n");
+    file_put_contents("$root/pgrep", <<<'SH'
+#!/bin/sh
+case "$2" in
+    'pkg|pkg-static') test -e busy-pkg ;;
+    'alloy') test -e busy-alloy ;;
+    '^daemon: os-alloy-') test -e busy-daemon ;;
+    *) exit 2 ;;
+esac
+SH);
+    chmod("$root/pgrep", 0700);
     file_put_contents("$root/pkg", <<<'SH'
 #!/bin/sh
 set -eu
@@ -138,6 +148,43 @@ try {
     helper(['cleanup-plans', $id], 'Plan is still pending');
     helper(['cancel-plan', $id]);
     requireRecovery(!is_dir("private/plan-$id") && !is_file('private/upgrade-plan.json'), 'Cancelled plan left behind');
+    require __DIR__ . '/fixtures/UpgradeHooks.php';
+    $failed = json_decode(helper(['plan', 'target']), true, flags: JSON_THROW_ON_ERROR);
+    OPNsense\Alloy\failedPreparation($failed);
+    $unstarted = json_decode(file_get_contents('private/maintenance.json'), true, flags: JSON_THROW_ON_ERROR);
+    $wrong = str_repeat('b', 32);
+    mkdir("private/recovery/$wrong", 0700);
+    helper(['abort-backup', $wrong], 'Wrong maintenance operation');
+    foreach (['pkg', 'alloy', 'daemon'] as $process) {
+        touch("busy-$process");
+        helper(['abort-backup', $failed['id']], 'pgrep failed');
+        unlink("busy-$process");
+    }
+    $lock = fopen('private/service.lock', 'c');
+    requireRecovery(flock($lock, LOCK_EX), 'Fixture lock');
+    helper(['abort-backup', $failed['id']], 'Another operation is active');
+    fclose($lock);
+    touch('os-alloy.bad');
+    helper(['abort-backup', $failed['id']], 'pkg failed');
+    unlink('os-alloy.bad');
+    fixtureInstalled($next);
+    helper(['abort-backup', $failed['id']], 'Installed versions changed');
+    fixtureInstalled($old);
+    requireRecovery(is_dir('private/plan-' . $failed['id'])
+        && json_decode(file_get_contents('private/maintenance.json'), true) === $unstarted, 'Refusal changed state');
+    foreach ([['started' => ['os-alloy' => true]], ['phase' => 'rollback-required'], ['phase' => 'restoring']] as $change) {
+        record('private/maintenance.json', $change + $unstarted);
+        helper(['abort-backup', $failed['id']], 'Package replacement may have started');
+    }
+    record('private/maintenance.json', $unstarted);
+    record('private/upgrade-plan.json', ['id' => $wrong]);
+    helper(['abort-backup', $failed['id']], 'Pending plan changed');
+    record('private/upgrade-plan.json', $failed);
+    helper(['abort-backup', $failed['id']]);
+    requireRecovery(!is_file('private/maintenance.json') && !is_file('private/upgrade-plan.json')
+        && !is_dir('private/plan-' . $failed['id'])
+        && file_get_contents($unstarted['active']['storage'] . '/sample') === 'queued'
+        && is_file('private/recovery/' . $failed['id'] . '/model.json'), 'Failed backup not safely released');
     $plan = json_decode(helper(['plan', 'target']), true, flags: JSON_THROW_ON_ERROR);
     $id = $plan['id'];
     $backup = "$root/private/recovery/$id";
@@ -147,6 +194,17 @@ try {
     record('private/maintenance.json', $marker);
     unlink('private/upgrade-plan.json');
     helper(['backup', $id]);
+    // A durable snapshot alone cannot authorise a retried first hook. Only
+    // the coordinator that made it may record the first package as started.
+    OPNsense\Alloy\preHook('alloy-runtime', $plan, false);
+    $started = ['started' => ['alloy-runtime' => true]] + $marker;
+    record('private/maintenance.json', $started);
+    rename("$backup/snapshot.json", "$backup/saved.json");
+    OPNsense\Alloy\preHook('os-alloy', $plan, false);
+    rename("$backup/saved.json", "$backup/snapshot.json");
+    OPNsense\Alloy\preHook('os-alloy', $plan, true);
+    helper(['abort-backup', $id], 'Package replacement may have started');
+    echo "Failed pre-hook blocked retries until verified abort. Only a complete paired backup permitted continuation\n";
     helper(['cleanup-plans', $id], 'Maintenance is already active');
     fixtureInstalled($next);
     helper(['verify-plan', $id]);
