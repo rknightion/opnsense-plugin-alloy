@@ -863,6 +863,14 @@ final class Runtime
         if ($action === 'status') {
             return self::running() ? 'running' : 'stopped';
         }
+        if ($action === 'wait-reconcile') {
+            // The first post-hook may still be executing the previous plugin.
+            // Start a fresh interpreter once both components are on disk.
+            Candidates::verify($id);
+            self::waitForPackages();
+            pcntl_exec('/usr/local/bin/php', [Candidates::SCRIPTS . '/control.php', 'reconcile', $id]);
+            throw new DomainException('reconciliation_launch_failed');
+        }
         if ($action === 'reconcile') {
             self::waitForPackages();
         }
@@ -988,6 +996,7 @@ final class Runtime
                     $restored = Config::snapshot();
                     Candidates::check(self::digest($restored) === self::digest($model));
                     self::receipt($restored);
+                    self::remove('restore');
                 }));
             } else {
                 Candidates::check(self::checkReceipt($current));
@@ -1071,7 +1080,7 @@ final class Runtime
             $marker['scheduled'] = true;
             self::put('maintenance', $marker);
             if (!$scheduled) {
-                self::detach('reconcile', $marker['id']);
+                self::detach('wait-reconcile', $marker['id']);
             }
         }
         return 'succeeded';
