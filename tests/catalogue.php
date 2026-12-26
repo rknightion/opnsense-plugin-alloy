@@ -24,8 +24,19 @@ function refresh(string $base, string $catalogue, string $trust, bool $expected)
     fclose($pipes[1]);
     $code = proc_close($process);
     if (!$expected) {
-        checkRepository($code !== 0 && preg_match('/fingerprint|signature|trusted|certificate/i', $output),
+        // pkg can report a trust error and still exit zero. Check the actual
+        // catalogue exposed to a client using this fresh database as well.
+        checkRepository(preg_match('/no trusted public keys|no trusted fingerprints|invalid signature|signature.*(?:failed|invalid)|(?:fingerprint|certificate).*not trusted/i', $output) === 1,
             'Wrong trust root did not cause a signature rejection: ' . $output);
+        $query = proc_open([...$pkg, 'rquery', '-U', '-r', 'Alloy', '%n %v'],
+            [STDIN, ['pipe', 'w'], ['pipe', 'w']], $pipes);
+        $visible = trim(stream_get_contents($pipes[1]));
+        $error = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $result = proc_close($query);
+        checkRepository($visible === '' && ($result === 0 || preg_match('/repository|catalogue|database/i', $error)),
+            'Untrusted catalogue query did not prove rejection: ' . $visible . $error);
         return;
     }
     checkRepository($code === 0, 'Correctly signed repository rejected: ' . $output);
