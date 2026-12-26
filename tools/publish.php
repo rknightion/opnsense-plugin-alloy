@@ -95,7 +95,7 @@ function publicationKey(): OpenSSLAsymmetricKey
     checkRepository(putenv('ALLOY_SIGNING_KEY'), 'Cannot clear signing environment');
     unset($_ENV['ALLOY_SIGNING_KEY'], $_SERVER['ALLOY_SIGNING_KEY']);
     $pem = base64_decode($encoded ?: '', true);
-    checkRepository(is_string($pem) && preg_match('/\A-----BEGIN (RSA )?PRIVATE KEY-----/', $pem) === 1,
+    checkRepository(is_string($pem) && preg_match('/\A-{5}BEGIN (RSA )?PRIVATE KEY-{5}\r?\n/', $pem) === 1,
         'Invalid signing key');
     $key = openssl_pkey_get_private($pem);
     checkRepository($key !== false, 'Cannot load signing key');
