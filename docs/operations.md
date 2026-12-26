@@ -19,6 +19,8 @@ Use **Settings** to control the collector and **Status** to see which revision i
 
 Use the arrow keys to move between tabs and Home or End to reach the first or last tab. When you remove a source, review the linked customisations. Use **Undo** immediately if you removed the wrong row.
 
+The **Customise** buttons take you to the block selector. After a service action, look for the result beside the controls. If the action button becomes unavailable, keyboard focus moves to that result. You can keep editing while status updates arrive. The page announces changes to pending settings and missing fields without repeating an unchanged warning.
+
 ## Grant access
 
 | Task | OPNsense access |

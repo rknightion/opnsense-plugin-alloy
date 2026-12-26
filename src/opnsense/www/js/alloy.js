@@ -275,7 +275,11 @@ $(function () {
             field('alloy-editor').attr('aria-busy', 'false').prop('disabled', !saved);
             controls();
             if (focusAfter) focusAfter.focus();
-            else if (document.activeElement === document.body && root[0].contains(previous)) previous.focus();
+            else if (previous.matches('[data-service]:disabled') &&
+                (document.activeElement === document.body || document.activeElement === previous)) {
+                // The trigger may stay disabled or disappear. Polls update this same node in place.
+                field('alloy-operation')[0].focus();
+            } else if (document.activeElement === document.body && root[0].contains(previous)) previous.focus();
         }
     }
 
@@ -341,7 +345,7 @@ $(function () {
         const region = field('alloy-incomplete');
         const signature = JSON.stringify(missing);
         if (region.data('signature') === signature) return;
-        region.data('signature', signature).empty().prop('hidden', !missing.length);
+        region.data('signature', signature).empty();
         if (missing.length) {
             region.append($('<strong>').text('Required for collection'));
             for (const [key, label] of missing) {
@@ -841,10 +845,11 @@ $(function () {
         }
         refreshPending = false;
         statusRequest = {operation, saved};
-        field('alloy-refresh').prop('disabled', true);
+        // The request guard above coalesces clicks. Keep keyboard focus intact during polls too.
+        field('alloy-refresh').attr('aria-disabled', 'true');
         readStatus(operation).finally(() => {
             statusRequest = null;
-            field('alloy-refresh').prop('disabled', false);
+            field('alloy-refresh').removeAttr('aria-disabled');
             if (refreshPending) refresh();
         });
     }
@@ -864,7 +869,7 @@ $(function () {
             field('alloy-debug-help').prop('hidden', !state.live_debugging || !state.ready);
             field('alloy-saved').text(state.saved_revision);
             field('alloy-active').text(state.active_revision || 'None');
-            field('alloy-pending').text([
+            const pending = [
                 state.saved_revision !== state.active_revision && 'Saved and active revisions differ.',
                 saved && state.saved_revision !== saved.revision && 'Settings changed elsewhere. Reload before editing.',
                 state.restore_required && !maintenance && !recoverable && 'Restore detected. Check settings and apply again.',
@@ -877,7 +882,8 @@ $(function () {
                     ? 'An operation committed but cleanup was interrupted. Recover to finish cleanup.'
                     : 'An operation was interrupted. Recover to roll back using the service journal. Collection may be interrupted.'),
                 state.recovery && !recoverable && !state.maintenance && 'Service changes are in progress. Refresh status to check again.'
-            ].filter(Boolean).join(' '));
+            ].filter(Boolean).join(' ');
+            if (field('alloy-pending').text() !== pending) field('alloy-pending').text(pending);
             if (current && state.operation?.id === current.id && state.operation.result && state.operation.result !== 'pending') {
                 operation = null;
                 showResult(current.action, state.operation);
@@ -961,7 +967,9 @@ $(function () {
         editing(async () => {
             const result = await ajaxCall(settings + 'blocks', candidate());
             updateBlocks(result.blocks, this.dataset.blocks);
+            const customise = this.dataset.blocks && (document.activeElement === this || document.activeElement === document.body);
             root.find('a[href="#alloy-advanced"]').tab('show');
+            if (customise) focusAfter = field('advanced.target')[0];
             feedback(field('advanced.target').val() ? 'Choose a block to customise.' : 'Enable a source or destination first.');
         });
     });

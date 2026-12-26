@@ -20,9 +20,9 @@
             <p class="help-block" id="alloy-debug-help" hidden>{{ lang._('Live debugging is enabled. From a trusted connection to the configured Alloy listener, open the component and select Live debugging. Samples may contain sensitive data.') }}</p>
             <div>{{ lang._('Saved revision') }} <code id="alloy-saved">—</code></div>
             <div>{{ lang._('Active revision') }} <code id="alloy-active">—</code></div>
-            <p class="text-warning" id="alloy-pending"></p>
+            <p class="text-warning" id="alloy-pending" role="status" aria-atomic="true"></p>
             <button type="button" class="btn btn-warning" data-service="recover" hidden disabled>{{ lang._('Recover interrupted operation') }}</button>
-            <p id="alloy-operation" role="status"></p>
+            <p id="alloy-operation" role="status" tabindex="-1"></p>
         </div>
     </div>
     <div id="alloy-feedback" role="status" aria-atomic="true" class="alert alert-info">{{ lang._('Loading saved settings…') }}</div>
@@ -45,7 +45,7 @@
             <p>{{ lang._('Enable Alloy on the Service tab. Validate, review any access or queue decisions, then Save. Choose Apply saved settings to activate the revision. Check that data arrives at its destination.') }}</p>
         </details>
         <p id="alloy-mode" role="status" aria-atomic="true"></p>
-        <div class="text-warning" id="alloy-incomplete" hidden></div>
+        <div class="text-warning" id="alloy-incomplete" role="status" aria-atomic="true"></div>
         <ul class="nav nav-tabs" data-tabs="tabs" id="maintabs" role="tablist" aria-label="{{ lang._('Alloy settings') }}">
             <li role="presentation" class="active"><a role="tab" aria-selected="true" id="alloy-tab-general" aria-controls="alloy-general" data-toggle="tab" href="#alloy-general">{{ lang._('Service') }}</a></li>
             <li role="presentation"><a role="tab" aria-selected="false" tabindex="-1" id="alloy-tab-fleet" aria-controls="alloy-fleet" data-toggle="tab" href="#alloy-fleet">{{ lang._('Fleet') }}</a></li>
