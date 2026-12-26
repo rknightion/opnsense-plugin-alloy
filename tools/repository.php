@@ -55,14 +55,31 @@ function newDirectory(string $path): string
     return realpath($path);
 }
 
+function packageRevision(): int
+{
+    $revision = repositoryJson(REPO . '/packaging/revision.json')['revision'] ?? null;
+    checkRepository(is_int($revision) && $revision >= 0, 'Invalid release package revision');
+    return $revision;
+}
+
+function packageVersions(?string $revision = null): array
+{
+    $revision ??= (string)packageRevision();
+    checkRepository(preg_match('/^(0|[1-9][0-9]*)$/D', $revision) === 1, 'Invalid package revision');
+    $suffix = $revision === '0' ? '' : "_$revision";
+    return [
+        'alloy-runtime' => repositoryJson(REPO . '/packaging/upstream.json')['version'] . $suffix,
+        'os-alloy' => repositoryJson(REPO . '/packaging/os-alloy/manifest.json')['version'] . $suffix,
+    ];
+}
+
 function releaseInputs(): array
 {
     $release = repositoryJson(REPO . '/packaging/upstream.json');
-    $plugin = repositoryJson(REPO . '/packaging/os-alloy/manifest.json');
     return [
         'track' => selectTrack('26.7', $release['abi']),
         'upstream' => $release,
-        'packages' => ['alloy-runtime' => $release['version'], 'os-alloy' => $plugin['version']],
+        'packages' => packageVersions(),
     ];
 }
 

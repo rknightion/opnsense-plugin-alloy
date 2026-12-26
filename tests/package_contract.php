@@ -137,14 +137,17 @@ if ($argc === 1) {
 expect($argv[1] === '--native' && PHP_OS === 'FreeBSD', 'Use --native on a clean disposable FreeBSD host');
 $pkg = '/usr/local/sbin/pkg';
 $binary = '/usr/local/bin/alloy';
-$revision = getenv('PKG_REVISION') ?: '1';
-expect(preg_match('/^[1-9][0-9]*$/D', $revision) === 1, 'Expected a positive second package revision');
-$version = $release['version'];
-$upgrade = $version . "_$revision";
+$override = getenv('PKG_REVISION');
+$revision = $override === false || $override === '' ? (string)(packageRevision() + 1) : $override;
+expect(preg_match('/^[1-9][0-9]*$/D', $revision) === 1 && (int)$revision > packageRevision(),
+    'Expected a newer second package revision');
+$versions = packageVersions();
+$version = $versions['alloy-runtime'];
+$upgrade = packageVersions($revision)['alloy-runtime'];
 $archive = "dist/alloy-runtime-$version.pkg";
 $next = "dist/alloy-runtime-$upgrade.pkg";
 expect(is_file($archive) && is_file($next), 'Build both the original and revisioned packages first');
-$pluginArchive = "dist/os-alloy-{$plugin['version']}.pkg";
+$pluginArchive = "dist/os-alloy-{$versions['os-alloy']}.pkg";
 $manifest = json_decode(run(['/usr/bin/tar', '-xOf', $pluginArchive, '+MANIFEST']), true, flags: JSON_THROW_ON_ERROR);
 expect($manifest['annotations']['product_tier'] === '4'
     && $manifest['deps']['alloy-runtime']['version'] === $version, 'Wrong plugin tier or runtime dependency');
