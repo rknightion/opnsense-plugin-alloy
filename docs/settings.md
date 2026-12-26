@@ -12,7 +12,7 @@ Use [Fleet Management](fleet.md) or [Local pipelines](local.md) for first setup.
 
 ## Field formats
 
-- Use positive durations such as `500ms`, `30s` or `1m30s`. The service rounds stop and restart times up to whole seconds.
+- Use positive durations such as `500ms`, `30s` or `1m30s`. If a duration cannot be parsed, **Validate** focuses the field or row that needs correcting. The service rounds stop and restart times up to whole seconds.
 - Enter one unique `name=value` pair per line for labels and attributes. A JSON object with string values also works. Label names start with a letter or underscore and contain only letters, digits and underscores.
 - Supply absolute paths without `..` segments. Only the file log source accepts glob patterns.
 - Leave a stored password, token or environment value blank to keep it. Type a new value to replace it, or select **Clear stored value** to remove it. Protect `config.xml` and its backup history because they contain these values.

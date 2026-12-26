@@ -7,9 +7,12 @@ declare(strict_types=1);
 use OPNsense\Alloy\Catalogue;
 use OPNsense\Alloy\Candidates;
 use OPNsense\Alloy\Renderer;
+use OPNsense\Alloy\Settings;
+use OPNsense\Alloy\ValidationError;
 
 require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Renderer.php';
 require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Candidates.php';
+require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Settings.php';
 
 function expectRender(bool $condition, string $reason): void
 {
@@ -108,6 +111,57 @@ $local = fixture('local');
 $uuid = '20000000-0000-4000-8000-000000000001';
 $target = '30000000-0000-4000-8000-000000000001';
 $logFile = array_key_first($local['logs']['files']);
+
+$invalid = 'invalid-duration';
+$localDraft = ['revision' => '1', 'alloy' => array_replace_recursive(Renderer::defaults(), $local)];
+$fleetDraft = ['revision' => '1', 'alloy' => array_replace_recursive(Renderer::defaults(), $fleet)];
+$fleetDraft['alloy']['arguments'] = [
+    $uuid => ['flag' => 'cluster.rejoin-interval', 'value' => '1m30s'],
+    $target => ['flag' => 'cluster.wait-timeout', 'value' => '0'],
+];
+foreach ([
+    ['general.stop_timeout', $fleetDraft, ['general' => ['stop_timeout' => $invalid]]],
+    ['general.shutdown', $fleetDraft, ['general' => ['shutdown' => $invalid]]],
+    ['general.restart_delay', $fleetDraft, ['general' => ['restart_delay' => $invalid]]],
+    ['fleet.poll', $fleetDraft, ['fleet' => ['poll' => $invalid]]],
+    ['metrics.interval', $localDraft, ['metrics' => ['interval' => $invalid]]],
+    ["metrics.targets.$target.interval", $localDraft, ['metrics' => ['targets' => [$target => ['interval' => $invalid]]]]],
+    ["arguments.$uuid.value", $fleetDraft, ['arguments' => [$uuid => ['value' => $invalid]]]],
+    ["arguments.$target.value", $fleetDraft, ['arguments' => [$target => ['value' => $invalid]]]],
+] as [$field, $snapshot, $patch]) {
+    try {
+        Settings::edit($snapshot, ['expected_revision' => '1', 'alloy' => $patch], true);
+    } catch (InvalidArgumentException $error) {
+        expectRender($error->getMessage() === 'duration', "Wrong duration error code for $field");
+        expectRender($error instanceof ValidationError && $error->location === ['field' => $field],
+            "Missing duration location for $field");
+        continue;
+    }
+    throw new RuntimeException("Invalid duration accepted for $field");
+}
+foreach (['0', '0s'] as $wait) {
+    $arguments = $fleetDraft['alloy'];
+    $arguments['arguments'][$target]['value'] = $wait;
+    $args = Renderer::render($arguments)['arguments'];
+    expectRender(in_array('--cluster.rejoin-interval=1m30s', $args, true)
+        && in_array("--cluster.wait-timeout=$wait", $args, true), 'Valid startup durations changed');
+}
+foreach ([
+    [$localDraft, [], ['fleet' => ['poll' => $invalid]]],
+    [$fleetDraft, [], ['metrics' => ['enabled' => true, 'interval' => $invalid,
+        'targets' => [$target => ['interval' => $invalid]]]]],
+    [$localDraft, ['metrics' => ['enabled' => false]], ['metrics' => [
+        'interval' => $invalid, 'targets' => [$target => ['interval' => $invalid]],
+    ]]],
+] as [$snapshot, $baseline, $inactive]) {
+    [, $before] = Settings::edit($snapshot, ['expected_revision' => '1', 'alloy' => $baseline], true);
+    [, $after] = Settings::edit($snapshot, [
+        'expected_revision' => '1', 'alloy' => array_replace_recursive($baseline, $inactive),
+    ], true);
+    expectRender($before === $after, 'Inactive duration affected the editable draft');
+}
+echo "Editable duration locations and active-mode validation passed\n";
+
 rejected(array_replace_recursive($local, ['metrics' => ['targets' => [$target => ['address' => '']]]]),
     'metrics.targets.address', "metrics.targets.$target.address");
 rejected(array_replace_recursive($local, ['logs' => ['files' => [$logFile => ['path' => 'relative']]]]),

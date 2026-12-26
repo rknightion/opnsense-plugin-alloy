@@ -14,6 +14,8 @@ This design record covers package management, local process configuration and Fl
 
 ## Editing and performance
 
+Duration parsing carries the control's field identifier through the renderer and settings API. A dynamic duration uses its row UUID. The editor uses that location to reveal, describe and focus the invalid control without including its value in the error.
+
 The CLI uses the OPNsense MVC loader for process status, dispatch, validation, stop and package waits. Validation resolves certificates through the core configuration object on demand. Model writes and package operations that need legacy bindings retain their normal bootstrap.
 
 Directory setup checks ownership and permissions on each call. It repairs a changed local group or mode and rejects unsafe writable directories. Disposable validation inputs use closed, atomically renamed files without forcing them to disk. Apply generations, queues, journals, receipts and recovery files retain file and directory synchronisation.

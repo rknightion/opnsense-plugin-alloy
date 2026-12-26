@@ -398,6 +398,11 @@
         await click(element('alloy-validate'));
         check(document.activeElement === element('general.port') && element('alloy-general').classList.contains('active')
             && element('alloy-feedback').textContent.includes('65535'), 'Validation did not reveal the faulty port');
+        invalid = {message: 'duration', field: 'general.shutdown'};
+        await click(element('alloy-validate'));
+        check(document.activeElement === element('general.shutdown')
+            && element('general.shutdown').getAttribute('aria-invalid') === 'true'
+            && /30s/.test(element('alloy-hint').textContent), 'Duration error did not focus and explain the matching field');
         invalid = null;
         const prior = saved.revision;
         await click(element('alloy-save'));

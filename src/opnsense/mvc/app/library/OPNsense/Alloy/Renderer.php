@@ -12,22 +12,6 @@ use OPNsense\Alloy\Catalogue as C;
 require_once __DIR__ . '/Catalogue.php';
 require_once __DIR__ . '/Fragments.php';
 
-/** The standalone migration renderer also uses these checks. Keep the error code separate from its location. */
-final class ValidationError extends InvalidArgumentException
-{
-    public function __construct(string $code, public readonly array $location)
-    {
-        parent::__construct($code);
-    }
-
-    public static function check(bool $valid, string $code, string $field): void
-    {
-        if (!$valid) {
-            throw new self($code, ['field' => $field]);
-        }
-    }
-}
-
 final class Renderer
 {
     private array $environment = [];
@@ -133,8 +117,9 @@ final class Renderer
         C::check(in_array($g['log_level'], ['error', 'warn', 'info', 'debug'], true), 'general.log_level');
         C::check(in_array($g['log_format'], ['logfmt', 'json'], true), 'general.log_format');
         C::check(C::path($g['storage']), 'general.storage');
-        C::check(C::seconds($g['stop_timeout']) > C::seconds($g['shutdown']), 'general.stop_timeout');
-        C::seconds($g['restart_delay']);
+        C::check(C::seconds($g['stop_timeout'], 'general.stop_timeout') > C::seconds($g['shutdown'], 'general.shutdown'),
+            'general.stop_timeout');
+        C::seconds($g['restart_delay'], 'general.restart_delay');
         C::check($g['sampling_fraction'] >= 0 && $g['sampling_fraction'] <= 1, 'general.sampling_fraction');
         C::check(array_is_list($g['tracing_outputs']) && array_all($g['tracing_outputs'],
             fn($v) => is_string($v) && preg_match('/^otelcol(\.[a-zA-Z_]\w*)+\.input$/D', $v)), 'general.tracing_outputs');
@@ -222,7 +207,7 @@ final class Renderer
             }
             if ($fleet) {
                 C::check(!$full || trim($d['id']) !== '', 'fleet.id');
-                C::check(C::seconds($d['poll']) >= 10, 'fleet.poll');
+                C::check(C::seconds($d['poll'], 'fleet.poll') >= 10, 'fleet.poll');
                 $this->environment['GCLOUD_FM_COLLECTOR_ID'] = $d['id'];
                 $this->environment['GCLOUD_FM_TOKEN'] = $d['token'];
                 if ($d['share_token'] || $d['write_token'] !== '') {
@@ -394,7 +379,7 @@ final class Renderer
 
     private function metrics(array $d): string
     {
-        C::seconds($d['interval']);
+        C::seconds($d['interval'], 'metrics.interval');
         $out = $this->destination($d, true);
         foreach (['host' => 'unix', 'self' => 'self'] as $source => $exporter) {
             if (!$d[$source]) {
@@ -423,11 +408,7 @@ final class Renderer
             $key = "metrics.targets.$uuid";
             ValidationError::check(trim($target['address']) !== '', 'metrics.targets.address', "$key.address");
             ValidationError::check(!isset($target['labels']['__address__']), 'metrics.targets.address', "$key.labels");
-            try {
-                C::seconds($target['interval']);
-            } catch (InvalidArgumentException $error) {
-                throw new ValidationError($error->getMessage(), ['field' => "$key.interval"]);
-            }
+            C::seconds($target['interval'], "$key.interval");
             $targets = '[' . self::map(['__address__' => $target['address']] + $target['labels']) . ']';
             $out .= $this->scrape($key, 'opnsense_' . str_replace('-', '', $uuid),
                 $targets, $target['interval'], '');
