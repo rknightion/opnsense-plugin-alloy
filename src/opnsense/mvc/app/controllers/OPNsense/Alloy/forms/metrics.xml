@@ -1,22 +1,23 @@
 <form>
     <field>
         <id>metrics.enabled</id>
-        <label>Enabled</label>
+        <label>Enable metrics</label>
         <type>checkbox</type>
     </field>
     <field>
         <id>metrics.url</id>
-        <label>Destination URL</label>
+        <label>Prometheus remote write URL</label>
         <type>text</type>
     </field>
     <field>
         <id>metrics.username</id>
-        <label>Username</label>
+        <label>Metrics username</label>
         <type>text</type>
+        <help>For Grafana Cloud, use the Prometheus instance ID.</help>
     </field>
     <field>
         <id>metrics.token</id>
-        <label>Write token</label>
+        <label>Metrics write token</label>
         <type>password</type>
     </field>
     <field>

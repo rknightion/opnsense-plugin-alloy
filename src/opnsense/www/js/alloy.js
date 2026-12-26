@@ -15,12 +15,16 @@ $(function () {
     });
     const rows = key => root.find('[data-rows="' + key + '"]');
     const mode = () => field('general.mode').val();
+    const tabs = root.find('#maintabs [role=tab]');
+    const removed = [];
+    let planDeadline, planTimer, focusAfter;
     let saved, plan, operation, poll;
     let dirty = false;
     let busy = false;
     let recoverable = false;
     let maintenance = false;
-    let statusRead = 0;
+    let statusRequest;
+    let refreshPending = false;
     let availableBlocks = [];
 
     // Display only local guidance. Arbitrary server messages and JSON parser errors can contain draft values.
@@ -101,7 +105,68 @@ $(function () {
     }
 
     function feedback(message, style = 'info') {
-        field('alloy-feedback').attr('class', 'alert alert-' + style).text(message);
+        const region = field('alloy-feedback').attr('class', 'alert alert-' + style);
+        if (region.text() !== message) region.text(message);
+    }
+
+    // Activation is manual because Preview and Advanced can issue requests.
+    tabs.on('keydown', function (event) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const here = tabs.index(this);
+        const destination = {
+            ArrowRight: (here + 1) % tabs.length, ArrowLeft: (here + tabs.length - 1) % tabs.length,
+            Home: 0, End: tabs.length - 1
+        };
+        if (Object.hasOwn(destination, event.key)) {
+            event.preventDefault();
+            tabs.attr('tabindex', '-1').eq(destination[event.key]).attr('tabindex', '0').trigger('focus');
+        } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            $(this).tab('show');
+        }
+    }).on('shown.bs.tab', function () {
+        tabs.attr({'aria-selected': 'false', tabindex: '-1'});
+        $(this).attr({'aria-selected': 'true', tabindex: '0'});
+    }).on('focusout', event => {
+        if (!tabs.is(event.relatedTarget)) {
+            tabs.attr('tabindex', '-1').filter('[aria-selected=true]').attr('tabindex', '0');
+        }
+    });
+
+    function reveal(input) {
+        const pane = input.closest('.tab-pane').attr('id');
+        if (pane) root.find('a[href="#' + pane + '"]').tab('show');
+        const section = input.closest('tbody.collapsible');
+        section.show().children('tr').children('td').show();
+        section.prev('thead').find('.fa-angle-right').removeClass('fa-angle-right').addClass('fa-angle-down');
+        section.prev('thead').find('[role=button]').attr('aria-expanded', 'true');
+        input.closest('details').prop('open', true);
+    }
+
+    // Native form headers collapse by mouse. Use the same sections and icons for keyboard access.
+    root.find('tbody.collapsible').each(function (index) {
+        const section = $(this);
+        const header = section.prev('thead');
+        if (!header.length) return;
+        const id = 'alloy-section-' + index;
+        section.attr('id', id);
+        const toggle = header.find('th > div').first().attr({
+            role: 'button', tabindex: '0', 'aria-controls': id, 'aria-expanded': section.css('display') !== 'none'
+        });
+        header.on('click', () => toggle.attr('aria-expanded', toggle.attr('aria-expanded') !== 'true'));
+        toggle.on('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                header.trigger('click');
+            }
+        });
+    });
+
+    function focusControl(input) {
+        if (!input.length) return;
+        reveal(input);
+        if (busy) focusAfter = input[0];
+        else input[0].focus();
     }
 
     function findControl(key) {
@@ -133,6 +198,7 @@ $(function () {
     function report(error) {
         const data = error.responseJSON || {};
         const code = data.message || data.error;
+        if (code === 'state_conflict' && plan) expirePlan();
         let input = error instanceof FormError ? $(error.control) : findControl(data.field || code);
         let message = error instanceof FormError ? error.message
             : typeof code === 'string' && Object.hasOwn(hints, code) ? hints[code]
@@ -141,7 +207,7 @@ $(function () {
             : 'Request failed. Check access and connectivity.';
         if (error.status === 409) message = 'Conflict. Your edits remain here. ' + message;
         if (availableBlocks.includes(data.field)) {
-            message += ' Check block ' + data.field + '.';
+            message += ' Check block ' + blockName(data.field) + '.';
             if (!input.length) {
                 updateBlocks(availableBlocks);
                 input = field('advanced.target').val(data.field);
@@ -153,12 +219,7 @@ $(function () {
             if (!clear.length) message += ' Switch modes to edit the inactive settings.';
         }
         if (input.length) {
-            const pane = input.closest('.tab-pane').attr('id');
-            if (pane) root.find('a[href="#' + pane + '"]').tab('show');
-            const section = input.closest('tbody.collapsible');
-            section.show().children('tr').children('td').show();
-            section.prev('thead').find('.fa-angle-right').removeClass('fa-angle-right').addClass('fa-angle-down');
-            input.closest('details').prop('open', true);
+            reveal(input);
             if (input.is('textarea') && Number.isSafeInteger(data.line) && data.line > 0) {
                 const parts = input.val().split('\n');
                 const column = Number.isSafeInteger(data.column) && data.column > 0 ? data.column : 1;
@@ -181,20 +242,25 @@ $(function () {
 
     async function editing(action) {
         if (busy) return;
+        const previous = document.activeElement;
+        focusAfter = null;
         busy = true;
         clearHint();
-        field('alloy-editor').prop('disabled', true);
+        field('alloy-editor').attr('aria-busy', 'true').prop('disabled', true);
         controls();
         try {
             await action();
         } catch (error) {
             // Focus is ignored while an ancestor fieldset is disabled.
+            focusAfter = null;
             field('alloy-editor').prop('disabled', !saved);
             report(error);
         } finally {
             busy = false;
-            field('alloy-editor').prop('disabled', !saved);
+            field('alloy-editor').attr('aria-busy', 'false').prop('disabled', !saved);
             controls();
+            if (focusAfter) focusAfter.focus();
+            else if (document.activeElement === document.body && root[0].contains(previous)) previous.focus();
         }
     }
 
@@ -225,40 +291,73 @@ $(function () {
 
     function showIncomplete() {
         const missing = [];
-        for (const group of mode() === 'fleet' ? ['fleet'] : ['metrics', 'logs']) {
+        const fleet = mode() === 'fleet';
+        const note = fleet ? 'Draft mode is Fleet. Fleet owns all pipelines. Local settings are retained and inactive.'
+            : 'Draft mode is Local. Pipelines are built here. Fleet settings are retained and inactive.';
+        if (field('alloy-mode').text() !== note) field('alloy-mode').text(note);
+        for (const group of fleet ? ['fleet'] : ['metrics', 'logs']) {
             if (group !== 'fleet' && !field(group + '.enabled').prop('checked')) continue;
-            const title = {fleet: 'Fleet', metrics: 'Metrics', logs: 'Logs'}[group];
-            const names = group === 'fleet' ? ['url', 'username', 'id'] : ['url', 'username'];
-            for (const name of names) {
+            const names = {
+                fleet: {url: 'Fleet HTTPS endpoint', username: 'Fleet account ID', id: 'Collector ID'},
+                metrics: {url: 'Prometheus remote write URL', username: 'Metrics username'},
+                logs: {url: 'Loki push URL', username: 'Logs username'}
+            };
+            for (const [name, label] of Object.entries(names[group])) {
                 const key = group + '.' + name;
-                if (!field(key).val().trim()) {
-                    missing.push(title + ' ' + ({url: 'URL', username: 'account', id: 'collector ID'})[name]);
-                }
+                if (!field(key).val().trim()) missing.push([key, label]);
             }
             const token = group + '.token';
             if (!field(token).val() && (!saved.is_set[token] || root.find('[data-clear="' + token + '"]').prop('checked'))) {
-                missing.push(title + ' token');
+                missing.push([token, {fleet: 'Enrolment token', metrics: 'Metrics write token', logs: 'Logs write token'}[group]]);
             }
             if (group === 'metrics' && !field('metrics.host').prop('checked') && !field('metrics.self').prop('checked')
-                && !rows('metrics.targets').children().length) missing.push('metric source');
-            if (group === 'logs' && !rows('logs.files').children().length) missing.push('log file');
+                && !rows('metrics.targets').children().length) missing.push(['metrics.sources', 'Choose a metric source']);
+            if (group === 'logs' && !rows('logs.files').children().length) missing.push(['logs.sources', 'Add a log file']);
+            if (group !== 'fleet') {
+                const key = group === 'metrics' ? 'metrics.targets' : 'logs.files';
+                const name = group === 'metrics' ? 'address' : 'path';
+                rows(key).children().each(function (index) {
+                    if (!$(this).find('[data-key="' + name + '"]').val().trim()) {
+                        missing.push([key + '.' + this.dataset.id + '.' + name, rowTitle(key, index) + ' ' + name]);
+                    }
+                });
+            }
         }
-        field('alloy-incomplete').text(missing.length ? 'Required to enable collection: ' + missing.join(', ') : '');
+        const region = field('alloy-incomplete');
+        const signature = JSON.stringify(missing);
+        if (region.data('signature') === signature) return;
+        region.data('signature', signature).empty().prop('hidden', !missing.length);
+        if (missing.length) {
+            region.append($('<strong>').text('Required for collection'));
+            for (const [key, label] of missing) {
+                region.append($('<button type="button" class="btn btn-link">').text(label).attr('data-required', key));
+            }
+        }
     }
 
+    root.on('click', '[data-required]', function () {
+        const input = findControl(this.dataset.required);
+        focusControl(input.is(':disabled') ? input.next('.alloy-clear').find('input') : input);
+    });
+    root.on('click', '[data-setup]', function () {
+        const choice = this.dataset.setup;
+        if (choice !== mode()) field('general.mode').val(choice).trigger('change');
+        focusControl(field(choice === 'fleet' ? 'fleet.url' : 'metrics.enabled'));
+    });
+
     function resetReview() {
-        plan = null;
-        field('alloy-plan').prop('hidden', true);
+        reviewState({});
         field('alloy-trust').prop('hidden', true);
         field('alloy-ack').prop('checked', false);
         field('alloy-document').empty();
+        field('alloy-preview-status').empty();
     }
 
     function changed() {
         clearHint();
         dirty = true;
         resetReview();
-        feedback('Unsaved edits. Validate or save before applying changes.', 'warning');
+        feedback('Unsaved edits. Save before applying these changes.', 'warning');
         controls();
     }
 
@@ -279,6 +378,8 @@ $(function () {
         const present = saved.is_set[key] === true;
         input.val('').attr('placeholder', present ? 'Stored — type to replace' : 'Not set');
         const clear = $('<input type="checkbox">').attr('data-clear', key).prop('disabled', !present);
+        const name = input.attr('aria-label');
+        if (name) clear.attr('aria-label', 'Clear stored value for ' + name);
         clear.on('change', () => input.prop('disabled', clear.prop('checked')).val(''));
         input.after($('<label class="alloy-clear">').append(clear, ' Clear stored value'));
     }
@@ -338,25 +439,88 @@ $(function () {
         return input.val(kind === 'map' ? formatMap(value) : kind === 'list' ? (value || []).join('\n') : value ?? '');
     }
 
-    function addRow(key, id, data) {
-        const row = $('<div class="panel panel-default">').attr('data-id', id).appendTo(rows(key));
-        const body = $('<div class="panel-body">').appendTo(row);
-        const remove = $('<button type="button" class="btn btn-default pull-right">Remove</button>');
-        remove.on('click', () => {
-            row.remove();
-            changed();
+    function rowTitle(key, index) {
+        const names = {
+            'metrics.targets': 'Scrape target', 'logs.files': 'Log file', environment: 'Environment variable',
+            arguments: 'Startup option', customisations: 'Configuration addition'
+        };
+        return names[key] + ' ' + (index + 1);
+    }
+
+    function blockName(target) {
+        return target.replace(/^(metrics\.targets|logs\.files)\.([^.]+)\./, (_, key, id) => {
+            const index = rows(key).children().filter((_, row) => row.dataset.id === id).index();
+            return (index < 0 ? 'Missing source' : rowTitle(key, index)) + ' · ';
         });
-        body.append(remove);
+    }
+
+    function labelRows() {
+        for (const key of collections) {
+            rows(key).children().each(function (index) {
+                const name = rowTitle(key, index);
+                const row = $(this);
+                row.find('.panel-title').text(name);
+                row.find('[data-remove]').attr('aria-label', 'Remove ' + name);
+                row.find('[data-clear]').attr('aria-label', 'Clear stored value for ' + name);
+                if (key === 'customisations') row.find('code').text(blockName(this.dataset.target));
+            });
+        }
+        const last = removed.at(-1);
+        field('alloy-undo').prop('hidden', !last).text(last ? 'Undo removal of ' + last.title : '');
+    }
+
+    function removeRow(key, row) {
+        const title = rowTitle(key, row.index());
+        const prefix = key + '.' + row[0].dataset.id + '.';
+        const linked = rows('customisations').children().filter((_, item) => item.dataset.target.startsWith(prefix));
+        if (linked.length && !confirm('Remove ' + title + ' and its linked configuration additions (' + linked.length + ')?')) return;
+        // Detach until Save or Reload so Undo also restores unsaved fields and stored-secret choices.
+        const entries = [row, ...linked.toArray().map(item => $(item))]
+            .map(item => ({item, parent: item.parent(), index: item.index()}));
+        removed.push({title, entries});
+        entries.forEach(entry => entry.item.detach());
+        if (key.includes('.')) updateBlocks([]);
+        labelRows();
+        changed();
+        feedback(title + ' removed. Undo is available until you save or reload.', 'warning');
+        field('alloy-undo').trigger('focus');
+    }
+
+    field('alloy-undo').on('click', () => {
+        const last = removed.pop();
+        if (!last) return;
+        for (const {item, parent, index} of last.entries) {
+            const next = parent.children().eq(index);
+            if (next.length) next.before(item);
+            else parent.append(item);
+        }
+        const row = last.entries[0].item;
+        if (row.parent()[0].dataset.rows.includes('.')) updateBlocks([]);
+        labelRows();
+        changed();
+        feedback(last.title + ' restored to the draft.');
+        const input = row.find('[data-key]:enabled').first();
+        focusControl(input.length ? input : field('general.mode'));
+    });
+
+    function addRow(key, id, data) {
+        const prefix = 'row-' + key.replace('.', '-') + '-' + id;
+        const row = $('<div class="panel panel-default" role="group">')
+            .attr({'data-id': id, 'aria-labelledby': prefix}).appendTo(rows(key));
+        const heading = $('<div class="panel-heading clearfix">').appendTo(row);
+        const body = $('<div class="panel-body">').appendTo(row);
+        const remove = $('<button type="button" class="btn btn-default pull-right" data-remove>Remove</button>');
+        remove.on('click', () => removeRow(key, row));
+        heading.append(remove, $('<h4 class="panel-title">').attr('id', prefix));
         function add(name, label, kind = 'text') {
             const control = inputFor(kind, data[name]).attr('data-key', name);
             const container = $('<div class="form-group">').appendTo(body);
-            const controlId = 'row-' + id + '-' + name;
+            const controlId = prefix + '-' + name;
             container.append($('<label>').attr('for', controlId).text(label), control.attr('id', controlId));
             if (kind === 'password') secret(control, key + '.' + id + '.' + name);
             return control;
         }
         if (key === 'metrics.targets' || key === 'logs.files') {
-            body.append($('<code>').text(key + '.' + id));
             if (key === 'metrics.targets') {
                 add('address', 'Scrape address (host:port)');
                 const interval = add('interval', 'Scrape interval');
@@ -383,7 +547,7 @@ $(function () {
             valueEditor();
         } else {
             row.attr('data-target', data.target);
-            body.append($('<code>').text(data.target), ' ', $('<small class="text-muted">'));
+            body.append($('<code>'), ' ', $('<small class="text-muted">'));
             add('order', 'Order', 'int').val(data.order ?? 0);
             add('text', 'Additional configuration', 'body').attr('spellcheck', 'false');
         }
@@ -451,14 +615,16 @@ $(function () {
         const selector = field('advanced.target');
         const previous = selector.val();
         const keys = list.filter(key => key.startsWith(prefix)).sort();
-        options(selector, keys, keys.includes(previous) ? previous : undefined);
+        options(selector, Object.fromEntries(keys.map(key => [key, blockName(key)])), keys.includes(previous) ? previous : undefined);
         controls();
     }
 
     async function load() {
         const data = await ajaxGet(settings + 'get', {});
         if (!data.alloy || data.version !== 1) throw new FormError('Unsupported settings response.');
+        if (!saved) field('alloy-setup').prop('open', data.revision === '0');
         saved = data;
+        removed.length = 0;
         resetReview();
         root.find('.alloy-clear').remove();
         const choices = {
@@ -488,6 +654,7 @@ $(function () {
             const values = key.split('.').reduce((obj, k) => obj[k], data.alloy);
             for (const [id, value] of Object.entries(values)) addRow(key, id, value);
         }
+        labelRows();
         field('alloy-trusted').text((data.trusted ? 'Saved trust confirmed. ' : 'Saved trust unconfirmed. ') +
             'Saved variable names: ' + data.exposed.join(', '));
         field('alloy-saved').text(saved.revision);
@@ -499,13 +666,40 @@ $(function () {
         updateBlocks(result.blocks);
     }
 
+    function expirePlan() {
+        clearTimeout(planTimer);
+        plan = null;
+        const moveFocus = ['alloy-save', 'alloy-decision'].includes(document.activeElement?.id);
+        field('alloy-decision').val('').prop('disabled', true);
+        field('alloy-save').prop('disabled', true);
+        field('alloy-expiry').text('State decision expired or changed. Validate again and choose a new action before saving.');
+        if (moveFocus) focusControl(field('alloy-validate'));
+    }
+
+    function checkPlan() {
+        if (!plan) return;
+        clearTimeout(planTimer);
+        const remaining = planDeadline - Date.now();
+        if (remaining <= 0) return expirePlan();
+        field('alloy-expiry').text(remaining <= 60000
+            ? 'Less than a minute remains. Save now or validate again to refresh the state decision.'
+            : 'Choose an action and save by ' + new Date(planDeadline).toLocaleTimeString() + '.');
+        planTimer = setTimeout(checkPlan, remaining > 60000 ? remaining - 60000 : remaining);
+    }
+
     function reviewState(result) {
+        clearTimeout(planTimer);
         plan = result.state_plan || null;
         field('alloy-plan').prop('hidden', !plan);
+        field('alloy-save').prop('disabled', false);
+        field('alloy-decision').prop('disabled', false);
         if (plan) {
+            planDeadline = Date.now() + 300000;
+            checkPlan();
             const choices = {'': 'Choose an action', fresh: 'Start with empty state'};
             if (result.state_actions.includes('retain')) choices.retain = 'Keep state — destinations are unchanged';
             options(field('alloy-decision'), choices);
+            focusAfter = field('alloy-decision')[0];
             field('alloy-plan')[0].scrollIntoView({block: 'nearest'});
         }
     }
@@ -529,6 +723,7 @@ $(function () {
         view.text(summary);
         field('alloy-trust').prop('hidden', false);
         feedback('Review and acknowledge Fleet access before continuing.', 'warning');
+        focusAfter = field('alloy-ack')[0];
         field('alloy-trust')[0].scrollIntoView({block: 'nearest'});
         return false;
     }
@@ -536,29 +731,32 @@ $(function () {
     async function submit(save) {
         const payload = candidate();
         if (!await reviewFleet(payload)) return;
+        const request = {...payload};
         if (save && plan) {
-            payload.state_plan = plan;
-            payload.state_action = field('alloy-decision').val();
-            if (!payload.state_action) throw new FormError('Choose a state action before saving.', field('alloy-decision')[0]);
+            request.state_plan = plan;
+            request.state_action = field('alloy-decision').val();
+            if (!request.state_action) throw new FormError('Choose a state action before saving.', field('alloy-decision')[0]);
+        } else if (save) {
+            request.plan_if_required = true;
         }
-        if (!save || !plan) {
-            feedback('Validating the draft…');
-            let result;
-            try {
-                result = await ajaxCall(settings + 'validate', payload);
-            } catch (error) {
-                // Local edits can add a generated block since the catalogue was last opened.
-                const {field: target, message} = error.responseJSON || {};
-                if (message === 'invalid_configuration' && typeof target === 'string'
-                    && !target.startsWith('customisations.') && !availableBlocks.includes(target)) {
-                    try {
-                        updateBlocks((await ajaxCall(settings + 'blocks', payload)).blocks);
-                    } catch {
-                        // Keep the original validation error when the catalogue cannot be refreshed.
-                    }
+        feedback(save ? 'Saving settings…' : 'Validating the draft…');
+        let result;
+        try {
+            result = await ajaxCall(settings + (save ? 'set' : 'validate'), request);
+        } catch (error) {
+            // Local edits can add a generated block since the catalogue was last opened.
+            const {field: target, message} = error.responseJSON || {};
+            if (message === 'invalid_configuration' && typeof target === 'string'
+                && !target.startsWith('customisations.') && !availableBlocks.includes(target)) {
+                try {
+                    updateBlocks((await ajaxCall(settings + 'blocks', payload)).blocks);
+                } catch {
+                    // Keep the original validation error when the catalogue cannot be refreshed.
                 }
-                throw error;
             }
+            throw error;
+        }
+        if (!save || (result.result === 'state_required' && result.state_plan)) {
             if (result.preview !== undefined) field('alloy-document').text(result.preview);
             if (result.blocks) updateBlocks(result.blocks);
             reviewState(result);
@@ -568,10 +766,8 @@ $(function () {
                 : 'Settings checked. Runtime validation was not confirmed.';
             feedback(checked + (plan ? ' Choose how to handle stored state, then save within five minutes.' : ''),
                 plan ? 'warning' : 'success');
-            if (!save || plan) return;
+            return;
         }
-        feedback('Saving settings…');
-        const result = await ajaxCall(settings + 'set', payload);
         if (result.result !== 'saved') throw new FormError('Save was not confirmed.');
         // A committed revision cannot be retried with the old form, even if refreshing fails.
         saved = null;
@@ -608,13 +804,32 @@ $(function () {
             .text(action + ': ' + (ok ? 'succeeded' : reason));
     }
 
-    async function refresh() {
+    function refresh() {
         clearTimeout(poll);
-        const read = ++statusRead;
-        const current = operation;
+        if (document.hidden) {
+            refreshPending = true;
+            return;
+        }
+        // Only one status read at a time. A new operation or reload still
+        // needs its own read after the previous request has settled.
+        if (statusRequest) {
+            if (statusRequest.operation !== operation || statusRequest.saved !== saved) refreshPending = true;
+            return;
+        }
+        refreshPending = false;
+        statusRequest = {operation, saved};
+        field('alloy-refresh').prop('disabled', true);
+        readStatus(operation).finally(() => {
+            statusRequest = null;
+            field('alloy-refresh').prop('disabled', false);
+            if (refreshPending) refresh();
+        });
+    }
+
+    async function readStatus(current) {
         try {
             const state = await serviceRequest(ajaxGet(service + 'status', current ? {request_id: current.id} : {}));
-            if (read !== statusRead || operation !== current) return;
+            if (operation !== current) return;
             maintenance = !!state.maintenance;
             recoverable = state.recoverable === true && !maintenance;
             field('alloy-status').text([
@@ -651,13 +866,14 @@ $(function () {
                 current.unconfirmed = true;
             }
         } catch {
-            if (read !== statusRead || operation !== current) return;
+            if (operation !== current) return;
             recoverable = false;
             field('alloy-debug-help').prop('hidden', true);
             field('alloy-status').text('Status unavailable. Settings remain accessible.');
         }
         if (operation && !operation.unconfirmed && Date.now() < operation.deadline) {
-            poll = setTimeout(refresh, 2000);
+            if (document.hidden) refreshPending = true;
+            else poll = setTimeout(refresh, 2000);
         } else if (operation) {
             operation.unconfirmed = true;
             field('alloy-operation').attr('class', 'text-warning').text(operation.action +
@@ -711,8 +927,12 @@ $(function () {
             customisations: {target, order: Math.max(0, ...orders) + 1}
         };
         addRow(key, uuid(), initial[key] || {});
+        if (key.includes('.')) updateBlocks([]);
+        labelRows();
         changed();
-        rows(key).children().last().find('[data-key]').first().trigger('focus');
+        const row = rows(key).children().last();
+        feedback(rowTitle(key, row.index()) + ' added to the draft.');
+        focusControl(row.find('[data-key]').first());
     });
     root.on('click', '[data-blocks]', function () {
         editing(async () => {
@@ -726,20 +946,46 @@ $(function () {
         editing(() => operate(this.dataset.service));
     });
     field('alloy-refresh').on('click', refresh);
-    function preview() {
+    function preview(focus) {
         if (!saved) return;
         editing(async () => {
-            const result = await ajaxCall(settings + 'preview', candidate());
+            field('alloy-preview-status').text('Preparing redacted preview…');
+            field('alloy-document').empty();
+            let result;
+            try {
+                result = await ajaxCall(settings + 'preview', candidate());
+            } catch (error) {
+                field('alloy-preview-status').text('Preview unavailable. Review the settings message.');
+                throw error;
+            }
             field('alloy-document').text(result.preview);
+            field('alloy-preview-status').text('Preview updated. Credentials and custom bodies are omitted.');
+            if (focus) focusAfter = field('alloy-document')[0];
         });
     }
-    field('alloy-render').on('click', preview);
-    root.find('a[href="#alloy-preview"]').on('shown.bs.tab', preview);
+    field('alloy-render').on('click', () => preview(true));
+    root.find('a[href="#alloy-preview"]').on('shown.bs.tab', () => preview(false));
     root.find('a[href="#alloy-advanced"]').on('shown.bs.tab', () => {
         if (!saved || field('advanced.target').val()) return;
         editing(async () => updateBlocks((await ajaxCall(settings + 'blocks', candidate())).blocks));
     });
-    field('alloy-save').on('click', () => editing(() => submit(true)));
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            clearTimeout(poll);
+            if (operation) refreshPending = true;
+        } else {
+            checkPlan();
+            if (refreshPending) refresh();
+        }
+    });
+    field('alloy-save').on('click', () => {
+        checkPlan();
+        if (field('alloy-save').prop('disabled')) {
+            field('alloy-validate').trigger('focus');
+            return;
+        }
+        editing(() => submit(true));
+    });
     field('alloy-validate').on('click', () => editing(() => submit(false)));
     field('alloy-reload').on('click', () => {
         if (!dirty || confirm('Discard unsaved settings and load the saved revision?')) editing(load);

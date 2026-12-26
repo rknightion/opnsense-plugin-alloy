@@ -31,6 +31,14 @@ In Fleet mode, check the last successful fetch time and recent changes in the fa
 
 For live debugging, enable it in Settings, save and Apply. Open the configured Alloy listener through a trusted connection and inspect the component. Keep the listener restricted. The plugin does not proxy live payloads. Turn debugging off when finished.
 
+## First configuration
+
+Open **Services → Grafana Alloy → Settings**. Expand **Set up Grafana Cloud collection** to return to the setup instructions. Choose Fleet for remotely managed pipelines or Local to define scrape targets, log files and destinations on the firewall. Switching modes keeps inactive fields for later. Confirm the operating system account, listener and remote access before saving.
+
+Use the arrow keys to move between tabs, or Home and End for the first and last. Follow the missing-field links to finish required entries. When removing a row, review any linked customisations and use Undo before continuing if you removed it by mistake. Preview is keyboard scrollable. Validation moves focus to the relevant control when a field or fragment can be identified.
+
+If a change needs a decision about stored data, review it within five minutes. The form warns in the final minute. After expiry, Validate again and make a new choice. A saved revision still needs Apply or a normal boot. A hidden settings tab pauses polling and checks pending work when visible again.
+
 ## Service controls
 
 Use the plugin page or its service API as a full administrator. The general services widget shows status only. A status-only account can inspect the plugin summary. Keep settings access restricted to administrators you trust with all privileges of the service account. Root and Fleet publishers can expose privileged firewall data.

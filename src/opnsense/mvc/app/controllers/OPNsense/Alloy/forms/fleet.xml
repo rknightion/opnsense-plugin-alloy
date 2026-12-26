@@ -3,16 +3,18 @@
         <id>fleet.url</id>
         <label>Fleet HTTPS endpoint</label>
         <type>text</type>
+        <help>Use the Fleet Management URL for your Grafana Cloud stack.</help>
     </field>
     <field>
         <id>fleet.username</id>
-        <label>Account</label>
+        <label>Fleet account ID</label>
         <type>text</type>
     </field>
     <field>
         <id>fleet.id</id>
         <label>Collector ID</label>
         <type>text</type>
+        <help>Use a stable ID unique to this firewall. Fleet uses it to identify the collector.</help>
     </field>
     <field>
         <id>fleet.name</id>

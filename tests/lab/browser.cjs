@@ -17,6 +17,11 @@ const nonce = randomUUID();
 
 function exercise(id) {
     $.ajaxSetup({headers: {'X-Alloy-Test': id}});
+    const submissions = [];
+    $(document).on('ajaxSend', (_event, _xhr, request) => {
+        const action = request.url.match(/^\/api\/alloy\/settings\/(validate|set)$/);
+        if (action) submissions.push(action[1]);
+    });
     const field = key => document.getElementById(key);
     const finish = result => fetch('/' + result, {method: 'POST', headers: {'X-Alloy-Test': id}});
     const wait = async () => {
@@ -34,9 +39,14 @@ function exercise(id) {
                 || !field('alloy-status').textContent.includes('stopped')) throw Error();
             $(field('general.stability')).val('public-preview').trigger('change');
             field('general.live_debugging').click();
+            field('alloy-validate').click();
+            await wait();
+            if (submissions.join() !== 'validate' || revision !== field('alloy-saved').textContent
+                || !field('alloy-feedback').classList.contains('alert-success')) throw Error();
             field('alloy-save').click();
             await wait();
-            if (revision === field('alloy-saved').textContent || field('general.stability').value !== 'public-preview'
+            if (submissions.join() !== 'validate,set' || revision === field('alloy-saved').textContent
+                || field('general.stability').value !== 'public-preview'
                 || !field('general.live_debugging').checked || field('metrics.token').value || field('logs.token').value
                 || !field('alloy-feedback').classList.contains('alert-success')) throw Error();
             await finish('passed');
@@ -108,6 +118,8 @@ const server = createServer(async (req, res) => {
             } else {
                 const action = validated ? 'set' : 'validate';
                 assert(!saved && route === '/api/alloy/settings/' + action);
+                if (action === 'set') assert.equal(body.plan_if_required, true);
+                else assert(!Object.hasOwn(body, 'plan_if_required'));
                 const reply = guest(Buffer.from(JSON.stringify({action, body})).toString('base64'));
                 result = reply[action];
                 if (action === 'validate') validated = true;

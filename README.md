@@ -11,7 +11,7 @@ bootstrap files from [GitHub Releases](https://github.com/rknightion/opnsense-pl
 Use the [migration guide](docs/migration.md) if Alloy is already running outside
 pkg.
 
-Open **Services → Grafana Alloy → Settings** as a full administrator. Choose Fleet Management
+Open **Services → Grafana Alloy → Settings** as a full administrator. Follow the [first configuration steps](docs/operations.md#first-configuration). Choose Fleet Management
 or Local, then set the stability level and live debugging under General.
 Use Preview and Validate before saving. Save leaves the active collector alone.
 Apply activates the saved revision. Check readiness and delivery separately.

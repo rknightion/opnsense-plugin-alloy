@@ -11,6 +11,10 @@ Status: approved for implementation by delegated non-interactive EGM review on 2
 
 This design records how the [plugin](../README.md) separates package management, local process configuration and Fleet-owned telemetry pipelines.
 
+## Editing and performance
+
+The settings form asks Set to return a pending state decision when required. An ordinary save runs Alloy validation once. Binary and certificate checks still surround enabled writes. Apply checks the staged generation again. A validation-only generation needs no launch digest. Only one status read runs per open settings page, with a follow-up read if the operation changes. The [form](operations.md#first-configuration) keeps keyboard focus on the current task and makes state-plan expiry explicit.
+
 ## Cloud diagnostics
 
 The [status API](api.md#service) exposes a fixed set of counters from the active managed child. Use its configured authentication, TLS pin and client identity. Reject incomplete or oversized responses and treat missing evidence as unknown. Keep Fleet load, process readiness and receiver delivery distinct. The read-only page and dashboard share the status privilege. The native log route keeps its core permissions.
