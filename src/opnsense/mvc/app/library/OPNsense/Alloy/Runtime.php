@@ -331,10 +331,16 @@ final class Runtime
         return $owners === [$pid];
     }
 
-    private static function probe(array $active, ?array $identity, string $endpoint = 'ready', ?string &$body = null): bool
+    private static function probe(array $active, ?array $identity): bool
     {
+        return self::readProbes($active, $identity, false)[0];
+    }
+
+    private static function readProbes(array $active, ?array $identity, bool $status): array
+    {
+        $empty = [false, false, ''];
         if (!$identity) {
-            return false;
+            return $empty;
         }
         $id = $active['generation'];
         $runtime = self::get("$id/runtime");
@@ -343,7 +349,7 @@ final class Runtime
         };
         $port = $runtime['port'];
         if (!self::ownsSocket($identity[0], $ip, $port)) {
-            return false;
+            return $empty;
         }
         $host = str_contains($ip, ':') ? "[$ip]" : $ip;
         $options = ['socket' => ['bindto' => "$host:0"]];
@@ -351,54 +357,95 @@ final class Runtime
             $options['ssl'] = Candidates::probeOptions(Candidates::PUBLIC_DIR . "/$id", self::DIR . "/$id");
         }
         $scheme = $runtime['tls'] ? 'tls' : 'tcp';
+        $deadline = hrtime(true) + 1000000000;
         $stream = @stream_socket_client("$scheme://$host:$port", $errno, $error, 1, STREAM_CLIENT_CONNECT,
             stream_context_create($options));
         if (!$stream) {
-            return false;
+            return $empty;
         }
-        stream_set_timeout($stream, 1);
-        $auth = '';
+        $headers = "Host: $host:$port\r\n";
         if ($runtime['http_user'] !== '') {
             $password = self::get("$id/environment")['ALLOY_HTTP_PASSWORD'];
-            $auth = 'Authorization: Basic ' . base64_encode($runtime['http_user'] . ':' . $password) . "\r\n";
+            $headers .= 'Authorization: Basic ' . base64_encode($runtime['http_user'] . ':' . $password) . "\r\n";
         }
-        $target = $endpoint === 'metrics' ? '/metrics' : "/-/$endpoint";
-        // HTTP/1.0 and no compression keep the metrics response close-delimited.
-        @fwrite($stream, "GET $target HTTP/1.0\r\nHost: $host:$port\r\n" . $auth . "Connection: close\r\n\r\n");
-        $line = @fgets($stream, 256);
-        $ok = $line && preg_match('#^HTTP/1\.[01] 200 #', $line);
-        if ($ok && $endpoint === 'metrics') {
-            $body = self::metricsBody($stream);
-            $ok = $body !== null;
+        // Keep activation readiness-only. Status requests the two small, length-framed
+        // replies first, then uncompressed, close-delimited HTTP/1.0 metrics.
+        $keep = "\r\n{$headers}Connection: keep-alive\r\n\r\n";
+        $close = "\r\n{$headers}Connection: close\r\n\r\n";
+        $request = $status
+            ? "GET /-/ready HTTP/1.1{$keep}GET /-/healthy HTTP/1.1{$keep}GET /metrics HTTP/1.0{$close}"
+            : "GET /-/ready HTTP/1.0{$close}";
+        $result = $empty;
+        $remaining = intdiv($deadline - hrtime(true), 1000);
+        if ($remaining > 0 && stream_set_timeout($stream, 0, $remaining)
+            && @fwrite($stream, $request) === strlen($request)) {
+            if ($status) {
+                $result = self::statusReplies($stream, $deadline);
+            } else {
+                $result[0] = (bool)preg_match('#^HTTP/1\.[01] 200 #', (string)@fgets($stream, 256));
+            }
         }
         fclose($stream);
-        return $ok && self::ownsSocket($identity[0], $ip, $port) && self::child($active) === $identity;
+        return self::ownsSocket($identity[0], $ip, $port) && self::child($active) === $identity ? $result : $empty;
     }
 
-    private static function metricsBody($stream): ?string
+    private static function statusReplies($stream, int $deadline): array
     {
-        $deadline = microtime(true) + 1;
+        $result = [false, false, ''];
+        $limit = 16384;
         $response = '';
-        while (!feof($stream)) {
-            if (microtime(true) >= $deadline || strlen($response) > Telemetry::MAX_BYTES + 16384) {
-                return null;
+        $complete = false;
+        if (!stream_set_blocking($stream, false)) {
+            return $result;
+        }
+        // Three headers and two short bodies in addition to the metrics budget.
+        while (strlen($response) <= Telemetry::MAX_BYTES + 5 * $limit && hrtime(true) < $deadline) {
+            $chunk = @fread($stream, $limit);
+            if ($chunk === false) {
+                break;
             }
-            $chunk = @fread($stream, 16384);
-            if ($chunk === false || ($chunk === '' && !feof($stream))) {
-                return null;
+            if ($chunk === '') {
+                if (feof($stream)) {
+                    $complete = true;
+                    break;
+                }
+                $read = [$stream];
+                $write = $except = null;
+                $remaining = intdiv($deadline - hrtime(true), 1000);
+                if ($remaining <= 0 || @stream_select($read, $write, $except, 0, $remaining) !== 1) {
+                    break;
+                }
             }
             $response .= $chunk;
         }
-        $parts = explode("\r\n\r\n", $response, 2);
-        if (count($parts) !== 2 || strlen($parts[0]) > 16384 || strlen($parts[1]) > Telemetry::MAX_BYTES
-            || !str_ends_with($parts[1], "\n") || preg_match('/^(Transfer-Encoding|Content-Encoding):/mi', $parts[0])) {
-            return null;
+        $offset = 0;
+        for ($i = 0; $i < 3; $i++) {
+            $end = strpos($response, "\r\n\r\n", $offset);
+            if ($end === false || $end - $offset > $limit) {
+                break;
+            }
+            $header = substr($response, $offset, $end - $offset);
+            $offset = $end + 4;
+            if (!preg_match('#^HTTP/1\.[01] ([2-5][0-9]{2}) #', $header, $code)
+                || preg_match('/^(Transfer-Encoding|Content-Encoding):/mi', $header)
+                || preg_match_all('/^Content-Length:[ \t]*([^\r\n]*)/mi', $header, $matches) > 1) {
+                break;
+            }
+            $length = $matches[1][0] ?? null;
+            if ($i < 2) {
+                if ($length === null || (string)(int)$length !== $length || (int)$length < 0
+                    || (int)$length > $limit || $offset + (int)$length > strlen($response)) {
+                    break;
+                }
+                $result[$i] = $code[1] === '200';
+                $offset += (int)$length;
+            } elseif ($code[1] === '200' && $complete && strlen($response) - $offset <= Telemetry::MAX_BYTES
+                && ($length === null || $length === (string)(strlen($response) - $offset))
+                && str_ends_with($response, "\n")) {
+                $result[2] = substr($response, $offset);
+            }
         }
-        if (preg_match('/^Content-Length:\s*([^\r\n]*)/mi', $parts[0], $length)
-            && $length[1] !== (string)strlen($parts[1])) {
-            return null;
-        }
-        return $parts[1];
+        return $result;
     }
 
     private static function running(): bool
@@ -919,7 +966,7 @@ final class Runtime
         $general = !empty($active['generation'])
             ? self::get($active['generation'] . '/snapshot')['alloy']['general'] ?? [] : [];
         $mode = $general['mode'] ?? null;
-        $metrics = self::probe($active, $child, 'metrics', $body) ? $body : '';
+        [$ready, $healthy, $metrics] = self::readProbes($active, $child, true);
         $operation = $id ? self::get("job-$id") : [];
         $journal = self::get('journal');
         $recoverable = false;
@@ -933,8 +980,8 @@ final class Runtime
         return [
             'saved_revision' => $snapshot['revision'], 'active_revision' => $active['revision'] ?? null,
             'process' => self::processState($child),
-            'ready' => self::probe($active, $child),
-            'health' => !$child ? 'unknown' : (self::probe($active, $child, 'healthy') ? 'healthy' : 'unhealthy'),
+            'ready' => $ready,
+            'health' => !$child ? 'unknown' : ($healthy ? 'healthy' : 'unhealthy'),
             'mode' => $mode, 'live_debugging' => $general['live_debugging'] ?? null,
             'restore_required' => (self::restored($snapshot) && !self::interruptedMove($snapshot)) || (bool)self::get('restore'),
             'rejected_revision' => self::get('rejected')['revision'] ?? null,

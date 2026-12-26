@@ -26,9 +26,15 @@ if (($argv[1] ?? '') === 'serve') {
             if (!preg_match('~^GET (/[^ ]+) HTTP/1\\.[01]\\r\\n$~', $line, $match)) {
                 throw new LogicException('Invalid request');
             }
+            $authenticated = false;
             while (($header = fgets($client)) !== "\r\n") {
                 Candidates::check($header !== false);
+                if (str_starts_with($header, 'Authorization:')) {
+                    $expected = base64_encode('fixture:' . getenv('ALLOY_HTTP_PASSWORD'));
+                    $authenticated = $header === "Authorization: Basic $expected\r\n";
+                }
             }
+            Candidates::check($authenticated === ($case === 'auth'));
             $target = $match[1];
             fwrite(STDOUT, "$connection $target\n");
             ++$requests;
@@ -39,8 +45,16 @@ if (($argv[1] ?? '') === 'serve') {
                     exit(0);
                 }
                 $body = "prometheus_remote_storage_samples_total 17\n";
-                $length = $case === 'truncated' ? "Content-Length: 500\r\n" : '';
-                fwrite($client, "HTTP/1.1 200 OK\r\nConnection: close\r\n$length\r\n$body");
+                $size = 'Content-Length: ' . strlen($body) . "\r\n";
+                $headers = match ($case) {
+                    'truncated' => "Content-Length: 500\r\n",
+                    'auth' => $size,
+                    'duplicate' => $size . $size,
+                    'compressed' => "Content-Encoding: gzip\r\n",
+                    'chunked' => "Transfer-Encoding: chunked\r\n",
+                    default => '',
+                };
+                fwrite($client, "HTTP/1.1 200 OK\r\nConnection: close\r\n$headers\r\n$body");
                 break;
             }
             Candidates::check(in_array($target, ['/-/ready', '/-/healthy'], true));
@@ -48,7 +62,8 @@ if (($argv[1] ?? '') === 'serve') {
                 usleep(700000);
             }
             $code = $case === $target ? '503 Service Unavailable' : '200 OK';
-            fwrite($client, "HTTP/1.1 $code\r\nContent-Length: 3\r\n\r\nok\n");
+            $length = $case === 'misframed' && $target === '/-/healthy' ? '' : "Content-Length: 3\r\n";
+            fwrite($client, "HTTP/1.1 $code\r\n$length\r\nok\n");
         }
         fclose($client);
     }
@@ -131,7 +146,9 @@ function observe(string $scenario): array
     $case = $scenario;
     $children = $owners = [];
     $requests = '';
-    $server = \proc_open([PHP_BINARY, __FILE__, 'serve', $case], [STDIN, ['pipe', 'w'], STDERR], $pipes);
+    $environment = ['ALLOY_HTTP_PASSWORD' => bin2hex(random_bytes(18))];
+    $server = \proc_open([PHP_BINARY, __FILE__, 'serve', $case], [STDIN, ['pipe', 'w'], STDERR],
+        $pipes, null, $environment);
     try {
         $log = $pipes[1];
         $address = trim(fgets($log));
@@ -142,8 +159,9 @@ function observe(string $scenario): array
             '/synthetic/gen/snapshot.json' => ['alloy' => ['general' => ['mode' => 'local']]],
             '/synthetic/gen/runtime.json' => [
                 'address' => '127.0.0.1', 'port' => (int)explode(':', $address)[1],
-                'tls' => false, 'http_user' => '',
+                'tls' => false, 'http_user' => $case === 'auth' ? 'fixture' : '',
             ],
+            '/synthetic/gen/environment.json' => $environment,
         ];
         $start = hrtime(true);
         $status = Runtime::status();
@@ -170,9 +188,14 @@ function observe(string $scenario): array
 
 foreach ([
     'ok' => [true, 'healthy', 17],
+    'auth' => [true, 'healthy', 17],
     '/-/ready' => [false, 'healthy', 17],
     '/-/healthy' => [true, 'unhealthy', 17],
     'truncated' => [true, 'healthy', null],
+    'duplicate' => [true, 'healthy', null],
+    'compressed' => [true, 'healthy', null],
+    'chunked' => [true, 'healthy', null],
+    'misframed' => [true, 'unhealthy', null],
     'slow' => [true, 'healthy', null],
     'respawn' => [false, 'unhealthy', null],
     'rebound' => [false, 'unhealthy', null],
