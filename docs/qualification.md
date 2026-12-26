@@ -2,7 +2,7 @@
 
 These are development builds tested on 26 December 2026. They establish what worked on each build. A production release still needs its own qualification.
 
-The disposable guests ran OPNsense 26.7.11p3, FreeBSD 15.1-RELEASE-p8 amd64 and PHP 8.5.14. External interfaces stayed disconnected. The test services used synthetic identities, loopback HTTPS and local receivers. The runtime was Grafana's FreeBSD amd64 release of Alloy 1.23.0. The [runtime pin](../packaging/upstream.json) records the upstream commit, archive, binary and licence digests.
+The disposable guests ran OPNsense 26.7.11p3, FreeBSD 15.1-RELEASE-p8 amd64 and PHP 8.5.14. Offline tests used synthetic identities, loopback HTTPS and local receivers. The connected guest could reach only the test endpoints and signed package feed. The 1.23.0 runtime was Grafana's FreeBSD amd64 release. The [runtime pin](../packaging/upstream.json) records the upstream commit, archive, binary and licence digests.
 
 ## Results
 
@@ -15,12 +15,16 @@ The disposable guests ran OPNsense 26.7.11p3, FreeBSD 15.1-RELEASE-p8 amd64 and 
 | C | `php tests/lab/migration.php --disposable-guest --daemon` | The legacy, imported and restored collectors authenticated to the simulated Fleet service. The receiver checked labelled metrics and logs in all three phases. The plugin narrowed the legacy listener to loopback. |
 | C | Fleet unavailable, interrupted Apply and rollback | With the old process stopped and Fleet returning HTTP 503, a fresh start produced a new scrape and matching write from the cached configuration. Rollback cleared the service journal and restored the legacy files, original queue and launch state. Newer data remained separate. |
 | D | Native catalogue and bundle tests | Both packages carried the reviewed source revision. Bundling rejected an incorrect revision on either package. The emitted repository definition, with local transport and trust paths, passed pkg verification and rejected an unrelated fingerprint. |
+| E | Signed HTTPS catalogue | In a clean catalogue database an unrelated fingerprint produced `No trusted public keys found` and exposed zero packages even though `pkg update` exited successfully. The trusted fingerprint exposed exactly two packages. Both downloaded hashes matched the CI bundle. |
+| E | `opnsense-update -pt opnsense` | The restricted feed offered only the two Alloy updates. The updater advanced the fixture from Alloy 1.22.1 with plugin 0.99.0 to Alloy 1.23.0 with plugin 1.0.0 in 25 seconds. The separate Fleet test collector delivered metrics and labelled Loki markers before and after the update. |
+| E | Package reinstall and whole configuration restore | On the existing OPNsense installation, the guest imported its complete configuration backup and restored the stopped queue after uninstalling both packages and removing generated state from the active paths. Boot and Apply left the collector stopped while the queue lacked its matching marker. After restoring the saved marker and explicitly applying the model, the service was ready and healthy with matching saved and active revisions. Grafana Cloud received fresh metrics and the restore marker in Loki. An authenticated WebGUI session opened the editor and read the settings. |
+| E | Offline native acceptance, lifecycle, restore and supervised migration | On a separate offline guest the acceptance, interrupted lifecycle and Alloy model restore tests passed. The supervised handover used a dedicated storage volume. A cold start delivered from cache with Fleet returning HTTP 503. Rollback restored the legacy writer and original queue and kept the intervening state separate. |
 
 The [offline acceptance procedure](operations.md), [browser and API tests](testing.md), [handover procedure](migration.md) and [catalogue instructions](distribution.md) describe how to repeat each exercise. A wrapper that waits for all descendants can remain open after a successful check because configd and Alloy are long-running daemons. Verify service state and stop the fixture cleanly before discarding the guest.
 
 ### Build identities
 
-Each entry lists the source commit, runtime SHA-256 and plugin SHA-256 in order. A, C and D used `alloy-runtime-1.23.0` and `os-alloy-1.0.0`. B used revision 4 of each. These are hashes of the exact test packages. Rebuilding a package can change its digest.
+Each entry lists the source commit, runtime SHA-256 and plugin SHA-256 in order. A, C, D and E used `alloy-runtime-1.23.0` and `os-alloy-1.0.0`. B used revision 4 of each. These are hashes of the exact test packages. Rebuilding a package can change its digest.
 
 ```text
 A  69dc53c21f74293d57296c1c985e72ca9cc3e65f
@@ -35,6 +39,9 @@ C  8bf29cef54127001c1ea596f6d83add89b0e87f5
 D  82cf06ad20648f74da6d7c63ce3ca6289e1ca3b3
    521cb10d31b1cbc1b84e6e3b4d585ba83370a46c380f6d8c9f057c4735d0be32
    45330b80361a53d45d163fa700baa1103c784f028b995b9cf0fd471d8e25ad01
+E  c666da096042932d5902b21e85dde4d6066b7b5b
+   39f08417bc5b9e72afbb31ad17574e7aed26115ab406bdf2c0df02a16a1c2339
+   9d942bfa74de28e5c18d3c82f5fe0c5ec0d962bbb219f3eee811e7ca8d42d6e6
 ```
 
 ## Additional development checks

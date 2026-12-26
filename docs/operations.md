@@ -47,7 +47,7 @@ Each service POST carries the saved `expected_revision` and a unique lower-case 
 | Restore required | Inspect the restored model, identity, certificates and state path. Validate and Apply the intended settings before starting manually. |
 | Rollback required | Leave the service stopped and use the retained package recovery tool after pkg exits. |
 
-Inspect the sanitised status first. Native syslog uses the `alloy` program tag and the firewall's local log retention and size settings. Set finite limits on the guest. Logs can contain third-party messages. Restrict access to config.xml, its backups and `/var/db/alloy-plugin/private`. The service reads a generation beneath `/var/db/alloy-plugin/runtime`. The persistent queue, log positions and Fleet cache live in a separate UUID directory beneath the configured storage root. Back up stopped state separately. Configuration backups alone cannot replay missing telemetry.
+Inspect the sanitised status first. Native syslog uses the `alloy` program tag and the firewall's local log retention and size settings. Set finite limits on the guest. Logs can contain third-party messages. Restrict access to config.xml, its backups and `/var/db/alloy-plugin/private`. The service reads a generation beneath `/var/db/alloy-plugin/runtime`. The [stopped collector backup](#restoring-a-stopped-collector-backup) includes the separate queue, log positions and Fleet cache.
 
 When a service transaction was interrupted, inspect the journal and resolve the cause first. On the isolated guest run `/usr/local/opnsense/scripts/OPNsense/Alloy/control.php recover` to reconcile an uncommitted journal. A restored prior process reports `failed-restored` and a non-zero exit because the proposed operation failed. Verify the active revision, readiness and destination. Do not remove lock files, receipts, journals or ownership markers to force a launch.
 
@@ -58,6 +58,16 @@ An interrupted Move storage operation blocks further edits until recovery. Recov
 Reboot the disconnected acceptance guest after saving the fixture. Confirm the Alloy account and group still resolve, the service is ready and the active revision matches the saved revision. OPNsense synchronises local accounts at boot. A service ID in its managed range can disappear. Run `just lab-restore` on that guest alone. The test changes the synthetic log level and token, restores only the old Alloy model, checks for a stale generation, then exercises boot reconciliation and verifies state continuity. It does not import a whole appliance backup.
 
 After recovery from an interrupted first allocation, explicitly Apply the saved revision again. The pending state marker lets Apply finish publishing the same empty directory. If the directory has changed, contains files or conflicts with another path, Apply refuses it. Preserve both paths for inspection. A crash before the marker was written can leave an empty hidden `.alloy-new-*` directory. The next Apply ignores it.
+
+### Restoring a stopped collector backup
+
+Confirm Alloy is stopped and pause settings changes before taking a backup. Keep the OPNsense configuration export, the complete UUID directory beneath the configured storage root and its matching `/var/db/alloy-plugin/private/state-<uuid>.json` from the same stopped snapshot. Keep this backup private. The UUID comes from the saved Alloy model. The marker binds that queue to its absolute path and destination identity. The configuration export carries the settings but contains no queued telemetry.
+
+1. With the old collector stopped, reinstall the verified compatible package pair and restore the OPNsense configuration. Keep Alloy stopped while checking the restored storage path, service account, certificates and destinations. For Fleet, confirm the endpoint, account, collector ID and current pipelines still belong to that queue.
+2. Restore the saved UUID directory at the original absolute path. Preserve ownership and permissions, and check that the selected service account can traverse the parent directories and read and write the queue. Keep the storage root and its parent root-owned and unwritable by group or others. Restore the matching marker as a regular root-owned file with mode `0600` under the `root:wheel` private directory with mode `0700`.
+3. Validate and explicitly **Apply** the restored revision after a clean reinstall. Check that the service is ready and healthy, that the active revision matches the saved revision and that fresh data reaches the expected receivers.
+
+Apply refuses an existing queue when its matching marker is missing. Keep the queue offline if its provenance or matching marker is uncertain. Never fabricate a marker, combine queue contents or restore other private files wholesale. The plugin regenerates the active configuration on Apply.
 
 ## Package replacement rehearsal
 
