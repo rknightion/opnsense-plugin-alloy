@@ -419,13 +419,13 @@ final class Migration
     {
         insist(str_starts_with($work, '/') && realpath(dirname($work)) === dirname($work)
             && !str_starts_with($work, '/usr/local/') && !file_exists($work), 'unsafe_stage');
+        require_once __DIR__ . '/repository.php';
         $repo = dirname(__DIR__);
         $lib = "$repo/src/opnsense/mvc/app/library/OPNsense/Alloy";
         $sources = [__FILE__, __DIR__ . '/recover.php', "$lib/Renderer.php", "$lib/Fragments.php", "$lib/Catalogue.php"];
-        foreach (self::PACKAGES as $name) {
-            $version = self::read($repo . ($name === 'os-alloy' ? '/packaging/os-alloy/manifest.json' : '/packaging/upstream.json'))['version'];
+        $manifest = ['versions' => packageVersions(), 'files' => []];
+        foreach ($manifest['versions'] as $name => $version) {
             $sources[] = "$dist/$name-$version.pkg";
-            $manifest['versions'][$name] = $version;
         }
         mkdir($work, 0700);
         foreach ($sources as $source) {
@@ -446,7 +446,7 @@ final class Migration
         $required = ['migrate.php', 'recover.php', 'Renderer.php', 'Fragments.php', 'Catalogue.php'];
         foreach (self::PACKAGES as $name) {
             $version = $manifest['versions'][$name];
-            insist(preg_match('/^\d+\.\d+\.\d+$/D', $version) === 1, 'invalid_version');
+            insist(preg_match('/^\d+\.\d+\.\d+(?:_\d+)?$/D', $version) === 1, 'invalid_version');
             $required[] = "$name-$version.pkg";
         }
         foreach ($required as $base) {

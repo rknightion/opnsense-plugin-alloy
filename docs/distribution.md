@@ -1,51 +1,174 @@
 # Distribution and qualification
 
-The initial track is a **lab candidate** for OPNsense 26.7, FreeBSD 15 amd64 and PHP 8.5. Neither a production hostname nor a trust root has been provisioned. The plugin is a third-party Tier 4 package.
+The supported track is OPNsense 26.7 on FreeBSD 15 amd64 with PHP 8.5 and pcntl.
+This is an independent Tier 4 plugin. The catalogue is a project site on
+[GitHub Pages](https://rknightion.github.io/opnsense-plugin-alloy/26.7/FreeBSD-15-amd64/).
+Use the [GitHub Releases page](https://github.com/rknightion/opnsense-plugin-alloy/releases)
+for versioned package archives, the trust bootstrap and offline recovery files.
+The first public release tag is `v1.0.0_1`, with `os-alloy` 1.0.0_1 and
+`alloy-runtime` 1.23.0_1.
 
-## Build once
+## Install from GitHub Pages
 
-Use a clean FreeBSD 15.1 amd64 builder with PHP 8.5, its filter and ctype extensions, pkg, OpenSSL, git, bash and just. Check out the reviewed commit. Local builds, bundling and signing require a clean checkout. Both packages record the checkout commit in `alloy_source_commit`. Bundling and signing reject a missing or different commit even when versions match.
+Use these steps on a fresh appliance. Rehearse the
+[legacy handover](migration.md) before replacing an unmanaged Alloy collector.
+If both packages are already installed, follow the [upgrade procedure](#planned-upgrades)
+and keep your current installer and trust configuration available until the
+new feed is verified.
 
-The Actions VM trusts the commit supplied by the workflow in `GITHUB_SHA`. For an offline source archive without Git metadata, verify the archive independently and export its full 40-character commit as `GITHUB_SHA` before building either package. Keep it set for every step that uses the archive. Run these recipes in order.
+Check the actual appliance version and architecture with `opnsense-version -a`,
+`freebsd-version -ku`, `uname -m` and `php -v`. Use only the supported track.
+Qualify a new OPNsense release family separately, even when the FreeBSD ABI is
+the same. Before upgrading to an unsupported track, stop Alloy, back up its
+configuration and stopped state, and disable the Alloy repository. Wait for
+compatible packages and keep the appliance ABI as reported.
+
+Download `alloy-bootstrap.tar.gz` and `SHA256SUMS` from the selected GitHub
+release. Compare the result of `sha256 -q alloy-bootstrap.tar.gz` with its entry
+in `SHA256SUMS` before extracting. Verify the signing fingerprint independently
+against this value before installing the trust files.
+
+```text
+795a9670a861675cc7fa8639b4af1f35cb46706f3f9d9e8e2e79710eca3e811f
+```
+
+From a private staging directory containing the verified bootstrap archive,
+run the following as root in `sh`. Keep the repository definition in a
+separate directory so upgrades use this feed explicitly.
+
+```sh
+set -eu
+tar -xzf alloy-bootstrap.tar.gz
+printf '%s\n' 'function: sha256' \
+    'fingerprint: "795a9670a861675cc7fa8639b4af1f35cb46706f3f9d9e8e2e79710eca3e811f"' > Alloy.expected
+cmp Alloy.expected bootstrap/trusted/Alloy
+cat > Alloy.conf.expected <<'EOF'
+Alloy: {
+    url: "https://rknightion.github.io/opnsense-plugin-alloy/26.7/FreeBSD-15-amd64",
+    enabled: true,
+    signature_type: "fingerprints",
+    fingerprints: "/usr/local/etc/pkg/fingerprints/Alloy"
+}
+EOF
+cmp Alloy.conf.expected bootstrap/Alloy.conf
+trust=/usr/local/etc/pkg/fingerprints/Alloy
+repos=/usr/local/etc/pkg/alloy-repos
+test ! -e "$trust"
+test ! -L "$trust"
+test ! -e "$repos"
+test ! -L "$repos"
+install -d -m 0755 "$trust/trusted" "$trust/revoked" "$repos"
+install -m 0644 bootstrap/trusted/Alloy "$trust/trusted/Alloy"
+install -m 0644 bootstrap/Alloy.conf "$repos/Alloy.conf"
+pkg -R "$repos" update -f -r Alloy
+pkg -R "$repos" rquery -U -r Alloy '%n %v'
+```
+
+Check for any signature or fetch error and confirm the query lists the exact
+approved pair. pkg can report a trust failure even when `pkg update` exits
+zero. Keep fingerprint verification enabled. Once the package versions match
+the release you chose, install the plugin. pkg installs its runtime dependency
+from the same signed repository.
+
+```sh
+pkg -R /usr/local/etc/pkg/alloy-repos install -U -r Alloy os-alloy
+pkg info alloy-runtime os-alloy
+```
+
+Open **Services → Grafana Alloy** in the WebGUI. Review the settings, validate,
+save and explicitly Apply. Verify readiness and data arriving at the receivers.
+
+## Planned upgrades
+
+Refresh and query the repository explicitly. Review the exact target pair,
+check available space and keep the current and target archives with their
+manifest digests. Use the
+[package replacement and rollback procedure](operations.md#package-replacement-rehearsal)
+to retain both currently installed packages before upgrading. Back up the
+configuration and matching stopped queue. Upgrade the approved pair together.
+Confirm the previous active revision, pending edits, queue, running state and
+receiver delivery after pkg exits. Rehearse rollback with the matching retained
+pair, model and stopped-state snapshot.
+
+For a legacy handover, verify `alloy-migration.tar.gz` against the release
+checksums and check the manifest and package digests independently. Extract it
+into a new root-owned directory with mode 0700 on persistent storage. Set the
+same permissions on the extracted `release/` directory. Run
+`php migrate.php preflight` there before the
+[handover](migration.md#stage-and-inspect). The importer records private
+recovery material there during the handover. Keep it protected and archive the
+original release separately.
+
+## Publish a release
+
+1. Dispatch `release.yml` on `main`. The build runs FreeBSD package and
+   catalogue checks and produces `alloy-candidate-<commit>` with the
+   `release/` bundle and signing inputs under `index/`. The source commit
+   and the upstream and package digests are recorded in `release/manifest.json`.
+2. Qualify those exact packages. Record the source commit, manifest SHA-256,
+   package sizes, signed repository checks, install, paired upgrade, rollback,
+   and telemetry and capacity results on an appliance. Use the
+   [qualification log](qualification.md) and [operations guide](operations.md)
+   to record the proof.
+3. Dispatch `publish.yml` on the same `main` commit. Pass the qualifying run
+   ID as `candidate_run` and the approved SHA-256 of `release/manifest.json`
+   as `manifest_sha256`. Use the protected `alloy-signing` environment to
+   authorise the job. It uses GitHub OIDC to authenticate to OpenBao and verifies
+   the signed catalogue with native pkg before deploying the Pages site.
+4. Check the live HTTPS catalogue from a disposable OPNsense guest. Confirm the
+   intended pair installs with the pinned fingerprint and that a fresh client
+   given an unrelated fingerprint reports a trust failure and sees no
+   packages. Confirm a new package upgrade whenever the track advances.
+
+GitHub Releases records the complete `os-alloy` package version, including pkg
+revision, in the tag. A release archives these files.
+
+| File | Contents |
+| --- | --- |
+| `alloy-bootstrap.tar.gz` | `bootstrap/Alloy.conf`, `bootstrap/trusted/Alloy` and `bootstrap/revoked/` |
+| `alloy-repository.tar.gz` | The signed `www/` tree with the compatible package pair |
+| `alloy-migration.tar.gz` | `release/` with the packaged importer and matching package pair |
+| Both `.pkg` files | The exact runtime and plugin packages |
+| `manifest.json` and `SHA256SUMS` | Build provenance and file digests |
+
+Keep the current and previous qualified pairs with their signed catalogues,
+public trust files and qualification records. Use a fresh output directory
+for each version and keep each published archive fixed. GitHub Actions
+candidates have limited retention. Keep release files in GitHub Releases and
+retain the deployed appliance's stopped-state snapshot separately.
+
+## Build and sign offline
+
+Use a clean checkout of the reviewed commit on FreeBSD 15.1 amd64, with PHP
+8.5, its filter and ctype extensions, pkg, OpenSSL, git, bash and just. Both
+packages record the source commit in `alloy_source_commit`. For a verified
+source archive without Git metadata, export its full 40-character commit as
+`GITHUB_SHA`. Keep it set through building, bundling and signing.
 
 ```sh
 just package-runtime
 just package-plugin
-PKG_REVISION=1 just package-runtime
+just package-next-runtime
 just native-test
 just catalogue-test
 just release-bundle
 ```
 
-The workflow also accepts manual dispatch and version tags. It serialises builds and uploads a lab bundle to Actions for 30 days. It has read-only repository access. It neither publishes a GitHub Release nor deploys a catalogue. The test key is disposable and stays outside the workspace.
-
-The two base packages, migration and recovery tools, renderer dependencies, release receipt and digest manifest are in `release/`. The extra runtime revision exercises pkg replacement only. Record the source commit, upstream digests, release manifest digest, package sizes and test results. Independently verify the provenance of the release manifest and every listed digest before using the files. A checksum supplied beside a package alone provides no independent provenance.
-
-For offline migration, copy the verified bundle to a new persistent root-owned directory with mode 0700 outside package paths. Set file modes to 0600. From there run `php migrate.php preflight`. Keep this directory private once migration starts. Never put a used staging directory back into release storage.
-
-## Sign offline
-
-On a trusted FreeBSD signing host check out the same reviewed source and verify the bundle against the independent release record. Choose an approved DNS name and provision a private RSA signing key separately. Keep the key outside the repository, bundle and output trees, accessible only to its owner. Keep its reference in private operations records. Run the following with the path to that key and a fresh output directory.
+The extra runtime revision in this local sequence exercises package replacement.
+Check the selected track with `just release-track 26.7 FreeBSD:15:amd64`. Verify
+the manifest's origin and the exact file digests before signing. Use a
+protected RSA key on a trusted FreeBSD signing host. Keep it outside the
+workspace, bundle and output directories. Pass the hostname or hostname and
+single project name as the last argument.
 
 ```sh
 just sign-catalogue release signed-output "$KEY_PATH" "$CATALOGUE_HOST"
 ```
 
-The tool checks package metadata and digests and copies only the matching pair into the selected track. It uses the [FreeBSD pkg external signing protocol](https://man.freebsd.org/cgi/man.cgi?query=pkg-repo&sektion=8), so clients can verify separately distributed fingerprints. It never sends files to a server. Inspect the output and retain the public-key digest separately.
-
-- `signed-output/www/` contains only the catalogue and public packages. Publish this tree over HTTPS only after qualification and explicit publication approval.
-- `signed-output/bootstrap/` contains the repository definition and trust material. Distribute these over an independently authenticated channel. Confirm the public-key SHA-256 fingerprint with the maintainer before installing it. Keep the signing key private.
-
-## Select and qualify a track
-
-Run `just release-track 26.7 FreeBSD:15:amd64` using the actual series and ABI. Check PHP and pcntl separately. An unknown pair fails closed. Before a major OPNsense change, stop the collector, back up settings and stopped state, disable this repository and wait for a qualified matching track. Never override the ABI. Qualify each new series independently, even where the underlying FreeBSD ABI is unchanged.
-
-On a disposable guest only, install the verified trust directories as `/usr/local/etc/pkg/fingerprints/Alloy/trusted` and `/usr/local/etc/pkg/fingerprints/Alloy/revoked`. Install the checked definition at `/usr/local/etc/pkg/repos/Alloy.conf`. Use `pkg update -f -r Alloy` and `pkg rquery -r Alloy '%n %v'`. Expect only the approved pair. Repeat with a wrong fingerprint in a clean guest and require a signature error. Never disable signature checking. The native catalogue check uses isolated databases and a local file transport to test trust independently of HTTPS.
-
-Qualify fresh install with `pkg install -r Alloy os-alloy`. Before updating, retain both installed packages using `php tools/recover.php retain dist` against the verified old pair. Check the active revision, pending settings, queues, running state and delivery before and after Firmware and adapter updates. Rehearse rollback with the staged recovery tool after pkg exits. Verify the previous pair, schema, stopped-state snapshot and delivery together. Never infer WAL downgrade compatibility from the binary version.
-
-## Retention and release gate
-
-Archive every qualified bundle and its signed catalogue under immutable, versioned storage. Retain at least the current and previous qualified pairs with their manifests, public trust evidence and qualification ledgers. Build into a new directory and switch the HTTPS track atomically only after that archive exists. Actions retention cannot serve as the archive.
-
-Production publication remains gated on signed HTTPS bootstrap, wrong-signature rejection, a real version transition, rollback, telemetry evidence, sizing, upgrade coverage and explicit hostname and signing decisions. A live cutover has a separate approval gate.
+The tool checks provenance and copies the matching pair. Its signatures use
+the [FreeBSD pkg external signing protocol](https://man.freebsd.org/cgi/man.cgi?query=pkg-repo&sektion=8).
+The output separates the signed `www/` tree from the `bootstrap/` trust
+material. Publish only the files intended for distribution and deliver the
+expected public-key fingerprint independently. The native catalogue check
+uses isolated databases and a local file transport. Use a disposable guest to
+verify HTTPS, trust and package transitions before changing a live collector.

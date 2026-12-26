@@ -50,15 +50,15 @@ function stageRuntime(string $stage, string $archive, array $release): void
     printf("Verified Alloy %s (%d bytes)\n", $release['version'], filesize($bin));
 }
 
-function stagePlugin(string $stage, string $suffix, array $release): void
+function stagePlugin(string $stage, array $versions, array $release): void
 {
     $manifest = readManifest(ROOT . '/packaging/os-alloy/manifest.json');
     $manifest['deps']['alloy-runtime'] = [
-        'version' => $release['version'],
+        'version' => $versions['alloy-runtime'],
         'origin' => readManifest(ROOT . '/packaging/alloy-runtime/manifest.json')['origin'],
     ];
-    $release['runtime_version'] = $release['version'];
-    $release['version'] = $manifest['version'] . $suffix;
+    $release['runtime_version'] = $versions['alloy-runtime'];
+    $release['version'] = $versions['os-alloy'];
     $source = ROOT . '/src';
     $prefix = "$stage/usr/local";
     $files = [
@@ -165,25 +165,21 @@ function main(array $args): void
     if ($mode !== 'verify' && (PHP_OS !== 'FreeBSD' || !str_starts_with(php_uname('r'), '15.1-') || php_uname('m') !== 'amd64')) {
         throw new RuntimeException('Build on FreeBSD 15.1 amd64');
     }
-    $revision = getenv('PKG_REVISION') ?: '0';
-    if (!preg_match('/^(0|[1-9][0-9]*)$/D', $revision)) {
-        throw new InvalidArgumentException('Invalid package revision');
-    }
+    $override = getenv('PKG_REVISION');
+    $versions = $mode === 'verify' ? [] : packageVersions($override === false || $override === '' ? null : $override);
     umask(0022);
     $stage = sys_get_temp_dir() . '/alloy-stage-' . bin2hex(random_bytes(12));
     mkdir($stage, 0700);
     try {
-        $suffix = $revision === '0' ? '' : "_$revision";
         if ($mode === 'plugin') {
-            $release['version'] .= $suffix;
-            stagePlugin($stage, $suffix, $release);
+            stagePlugin($stage, $versions, $release);
             return;
         }
         stageRuntime($stage, $args[2] ?? '', $release);
         if ($mode === 'verify') {
             return;
         }
-        $release['version'] .= $suffix;
+        $release['version'] = $versions['alloy-runtime'];
         buildPackage($stage, readManifest(ROOT . '/packaging/alloy-runtime/manifest.json'), $release, [
             'PRE_INSTALL' => '+PRE_UPGRADE',
             'POST_INSTALL' => '+POST_UPGRADE',

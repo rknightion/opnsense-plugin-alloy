@@ -2,12 +2,13 @@
 
 // SPDX-License-Identifier: BSD-2-Clause
 // Fresh, disconnected OPNsense 26.7 guest only. Restore its snapshot afterwards.
-// Run from a checkout with both unrevisioned packages in dist.
+// Run from a checkout with the matching release package pair in dist.
 
 declare(strict_types=1);
 
 require_once __DIR__ . '/acceptance.php';
 require_once dirname(__DIR__) . '/migration/legacy.php';
+require_once dirname(__DIR__, 2) . '/tools/repository.php';
 
 function protoField(int $tag, string $content): string
 {
@@ -202,8 +203,7 @@ function verifyCleanGuest(MigrationHost $host): void
     $host->command(['/usr/sbin/pw', 'usershow', 'alloy'], [67]);
     $host->command(['/usr/sbin/pw', 'groupshow', 'alloy'], [65]);
     $repo = dirname(__DIR__, 2);
-    foreach (['alloy-runtime' => 'upstream', 'os-alloy' => 'os-alloy/manifest'] as $package => $metadata) {
-        $version = Migration::read("$repo/packaging/$metadata.json")['version'];
+    foreach (packageVersions() as $package => $version) {
         $file = "$repo/dist/$package-$version.pkg";
         $files = $host->command(['/usr/local/sbin/pkg', 'query', '-F', $file, '%Fp']);
         foreach (explode("\n", $files) as $path) {
@@ -240,7 +240,8 @@ function migrateGuest(bool $daemon): void
     echo "Private recovery directory $dir/stage\n";
     $host->command([PHP_BINARY, "$repo/tools/migrate.php", 'stage', "$dir/stage", "$repo/dist"]);
     $release = Migration::read("$repo/packaging/upstream.json");
-    $archive = "$dir/stage/alloy-runtime-{$release['version']}.pkg";
+    $version = Migration::read("$dir/stage/release.json")['versions']['alloy-runtime'];
+    $archive = "$dir/stage/alloy-runtime-$version.pkg";
     $out = fopen(LegacyLayout::BIN, 'xb');
     $tar = proc_open(['/usr/bin/tar', '-xOf', $archive, '*/bin/alloy'], [STDIN, $out, STDERR], $pipes);
     verifyLab(proc_close($tar) === 0 && fclose($out)

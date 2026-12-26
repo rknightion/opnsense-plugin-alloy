@@ -4,6 +4,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../tools/repository.php';
+
 chdir(__DIR__ . '/..');
 
 function expect(bool $condition, string $reason): void
@@ -111,20 +113,41 @@ run([...$selector, 'unknown', $release['abi']], 1);
 run([...$selector, '26.7', 'unknown'], 1);
 echo "Supported release track selected and unsupported targets refused\n";
 
+foreach (['packages.example.invalid', 'example.github.io/example-alloy'] as $location) {
+    $config = catalogueBootstrap($location, '26.7/FreeBSD-15-amd64');
+    expect(str_contains($config, "url: \"https://$location/26.7/FreeBSD-15-amd64\""),
+        "Incorrect bootstrap URL for $location");
+}
+foreach (['https://example.github.io/project', 'example.github.io:443/project', 'example.github.io/',
+    'example.github.io/.', 'example.github.io/..', 'example.github.io/project/extra', 'example.github.io/%2e%2e',
+    'example.github.io/project?query', 'example.github.io/project#fragment', 'example.github.io/a"b'] as $location) {
+    try {
+        catalogueBootstrap($location, '26.7/FreeBSD-15-amd64');
+    } catch (RuntimeException $error) {
+        expect(str_starts_with($error->getMessage(), 'Expected a hostname'), $error->getMessage());
+        continue;
+    }
+    throw new RuntimeException("Accepted invalid catalogue location $location");
+}
+echo "Catalogue URLs preserve the optional project path and reject invalid inputs\n";
+
 if ($argc === 1) {
     exit(0);
 }
 expect($argv[1] === '--native' && PHP_OS === 'FreeBSD', 'Use --native on a clean disposable FreeBSD host');
 $pkg = '/usr/local/sbin/pkg';
 $binary = '/usr/local/bin/alloy';
-$revision = getenv('PKG_REVISION') ?: '1';
-expect(preg_match('/^[1-9][0-9]*$/D', $revision) === 1, 'Expected a positive second package revision');
-$version = $release['version'];
-$upgrade = $version . "_$revision";
+$override = getenv('PKG_REVISION');
+$revision = $override === false || $override === '' ? (string)(packageRevision() + 1) : $override;
+expect(preg_match('/^[1-9][0-9]*$/D', $revision) === 1 && (int)$revision > packageRevision(),
+    'Expected a newer second package revision');
+$versions = packageVersions();
+$version = $versions['alloy-runtime'];
+$upgrade = packageVersions($revision)['alloy-runtime'];
 $archive = "dist/alloy-runtime-$version.pkg";
 $next = "dist/alloy-runtime-$upgrade.pkg";
 expect(is_file($archive) && is_file($next), 'Build both the original and revisioned packages first');
-$pluginArchive = "dist/os-alloy-{$plugin['version']}.pkg";
+$pluginArchive = "dist/os-alloy-{$versions['os-alloy']}.pkg";
 $manifest = json_decode(run(['/usr/bin/tar', '-xOf', $pluginArchive, '+MANIFEST']), true, flags: JSON_THROW_ON_ERROR);
 expect($manifest['annotations']['product_tier'] === '4'
     && $manifest['deps']['alloy-runtime']['version'] === $version, 'Wrong plugin tier or runtime dependency');

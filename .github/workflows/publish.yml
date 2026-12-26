@@ -1,0 +1,173 @@
+name: Publish signed packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful Release candidate run ID on the current main commit
+        type: string
+        required: true
+      manifest_sha256:
+        description: SHA256 of the appliance-tested release/manifest.json
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: alloy-publish
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    environment: alloy-signing
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Require a successful candidate and push CI on this main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.candidate_run }}
+          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ && "$MANIFEST_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh api "$api/actions/runs/$RUN_ID" | jq -e --arg sha "$GITHUB_SHA" '
+            .head_sha == $sha and .head_branch == "main" and .event == "workflow_dispatch"
+            and .path == ".github/workflows/release.yml" and .conclusion == "success"'
+          gh api "$api/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" |
+            jq -e '.workflow_runs[0].conclusion == "success"'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+          name: alloy-candidate-${{ github.sha }}
+          path: candidate
+      - name: Check the approved digest before requesting signing access
+        env:
+          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          mv candidate/release candidate/index .
+          echo "$MANIFEST_SHA256  release/manifest.json" | sha256sum -c -
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          coverage: none
+      - uses: rknightion/.github/.github/actions/setup-just@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+      - uses: rknightion/.github/.github/actions/bao-secret@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+        with:
+          role: opnsense-alloy-publish
+          path: rknightion/opnsense-plugin-alloy/catalogue
+          tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
+          tailscale-audience: ${{ secrets.TS_WIF_AUDIENCE }}
+          assert-denial: 'true'
+      - name: Sign only the approved native indexes
+        env:
+          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+          ALLOY_PUBLIC_SHA256: '795a9670a861675cc7fa8639b4af1f35cb46706f3f9d9e8e2e79710eca3e811f'
+        run: |
+          echo 'ALLOY_SIGNING_KEY=' >> "$GITHUB_ENV"
+          just sign-public
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ github.run_id }}
+          path: |
+            signed/
+            release/
+            index/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  verify:
+    needs: sign
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-${{ github.run_id }}
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: '15.1'
+          copyback: false
+          prepare: |
+            env ASSUME_ALWAYS_YES=yes pkg install -y bash just php85 php85-filter php85-ctype ca_root_nss
+          run: |
+            set -eu
+            just verify-catalogue
+
+  archive:
+    needs: verify
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-${{ github.run_id }}
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          coverage: none
+      - uses: rknightion/.github/.github/actions/setup-just@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+      - name: Collect public files and validate package hashes
+        env:
+          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: just archive-release
+      - name: Retain each version once and refuse to replace different bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          tag=$(jq -r '"v" + .packages["os-alloy"]' assets/manifest.json)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(_[0-9]+)?$ ]]
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+            gh release download "$tag" -D existing
+            diff -qr assets existing
+          else
+            gh release create "$tag" assets/* --target "$GITHUB_SHA" --title "Grafana Alloy for OPNsense $tag" \
+              --notes "Signed packages for OPNsense 26.7 on FreeBSD 15 amd64. [Installation, fingerprint and recovery](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/distribution.md)."
+          fi
+      - name: Include the feed instructions at the Pages root
+        run: |
+          cp packaging/repository/index.html signed/www/index.html
+          cp packaging/repository/index.html "signed/www/$(jq -r .track.path assets/manifest.json)/index.html"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: signed/www
+
+  deploy:
+    needs: archive
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

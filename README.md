@@ -1,9 +1,15 @@
 # Grafana Alloy for OPNsense
 
-This independent plugin is in development for OPNsense 26.7 on FreeBSD 15 amd64.
+This independent plugin supports OPNsense 26.7 on FreeBSD 15 amd64 with PHP 8.5.
 It manages Grafana Alloy through pkg, the OPNsense settings page and its API.
 Fleet Management owns the pipelines in Fleet mode. Local mode provides guided
 Prometheus and Loki settings with per-block customisation.
+
+Follow the [installation guide](docs/distribution.md#install-from-github-pages)
+to add the signed GitHub Pages package feed. Get versioned packages and trust
+bootstrap files from [GitHub Releases](https://github.com/rknightion/opnsense-plugin-alloy/releases).
+Use the [migration guide](docs/migration.md) if Alloy is already running outside
+pkg.
 
 Open **Services → Grafana Alloy** as a full administrator. Choose Fleet Management
 or Local, then set the stability level and live debugging under General.
@@ -13,17 +19,16 @@ Apply activates the saved revision. Check readiness and delivery separately.
 The renderer supports both modes. To test it against a local Alloy 1.23.0
 binary, run `ALLOY_BIN=/path/to/alloy just check` with PHP 8.5.
 
-Rehearse [migration and rollback](docs/migration.md) before replacing an unmanaged collector.
-There is no qualified release yet. See the [design](docs/design.md) for the
-package and migration plan and [testing guide](docs/testing.md) for the proof required.
-The [distribution guide](docs/distribution.md) covers offline lab bundles,
-catalogue signing and the separate client trust setup. See the
-[appliance qualification log](docs/qualification.md) for tested builds and open checks.
+The [design](docs/design.md) describes package management and migration. The
+[distribution guide](docs/distribution.md) also covers offline release bundles,
+catalogue signing and planned upgrades. See the [testing guide](docs/testing.md)
+and [appliance qualification log](docs/qualification.md) for test procedures
+and results.
 
 Run `just` to list tasks and `just check` for portable checks.
 The [native test](docs/testing.md) packages and exercises Grafana's FreeBSD
 amd64 executable. The standalone runtime installs no service or configuration.
 The separate `os-alloy` package adds the [settings API](docs/api.md) and
-[service controls](docs/operations.md). Install only on a disposable test appliance.
+[service controls](docs/operations.md).
 The plugin uses the [BSD 2-Clause licence](LICENSE). The separately packaged
 Alloy runtime retains its upstream licence.
