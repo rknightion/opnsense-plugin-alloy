@@ -23,6 +23,14 @@ The receiver exits after the first command. The synthetic collector keeps runnin
 
 On the disposable guest after the lifecycle test, stop the collector. Run `php -d allow_url_fopen=1 tests/lab/api_secrets.php --disposable-guest`. Only this PHP CLI invocation enables the HTTP wrapper. The script uses temporary accounts and verifies HTTPS against the configured WebGUI certificate over loopback. It restores the synthetic settings under a new pending revision and removes the accounts. Only use this on an isolated guest with an HTTPS WebGUI and synthetic settings.
 
+## Monitor Alloy
+
+Open **Services → Grafana Alloy → Status** or add **Grafana Alloy** to the dashboard. The **Status: Grafana Alloy** privilege allows viewing the summary. Only grant settings and log access to trusted administrators. **Log File** opens the native log viewer for the Alloy facility.
+
+In Fleet mode, check the last successful fetch time and recent changes in the failure count. A cached configuration can keep pipelines running during an outage. If Alloy omits either comparison gauge, synchronisation shows Unknown. Local mode shows Not applicable for Fleet. Watch pending samples and changes in failed samples and dropped log entries. Counters span all configured writers and can reset at restart. Check both receivers for current data.
+
+For live debugging, enable it in Settings, save and Apply. Open the configured Alloy listener through a trusted connection and inspect the component. Keep the listener restricted. The plugin does not proxy live payloads. Turn debugging off when finished.
+
 ## Service controls
 
 Use the plugin page or its service API as a full administrator. The general services widget shows status only. A status-only account can inspect the plugin summary. Keep settings access restricted to administrators you trust with all privileges of the service account. Root and Fleet publishers can expose privileged firewall data.

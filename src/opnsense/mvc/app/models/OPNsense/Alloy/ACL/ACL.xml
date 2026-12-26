@@ -1,7 +1,9 @@
 <acl>
     <page-status-alloy>
         <name>Status: Grafana Alloy</name>
+        <authority>limited</authority>
         <patterns>
+            <pattern>ui/alloy/status</pattern>
             <pattern>api/alloy/service/status</pattern>
         </patterns>
     </page-status-alloy>
@@ -10,9 +12,10 @@
         <authority>unrestricted</authority>
         <patterns>
             <pattern>ui/alloy</pattern>
-            <pattern>ui/alloy/*</pattern>
+            <pattern>ui/alloy/status</pattern>
             <pattern>api/alloy/settings/*</pattern>
             <pattern>api/alloy/service/*</pattern>
         </patterns>
     </page-services-alloy>
+    <!-- The native log viewer and its API stay under the core full administrator grant. -->
 </acl>

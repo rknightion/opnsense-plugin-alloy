@@ -619,8 +619,11 @@ $(function () {
             recoverable = state.recoverable === true && !maintenance;
             field('alloy-status').text([
                 'Process: ' + state.process, 'Ready: ' + (state.ready ? 'yes' : 'no'),
-                'Health: ' + state.health, 'Fleet: ' + state.fleet, 'Delivery: ' + state.delivery
+                'Health: ' + state.health,
+                'Fleet: ' + (state.fleet === 'not-applicable' ? 'not applicable' : state.fleet),
+                'Delivery counters: ' + (state.delivery === 'loss-reported' ? 'loss reported' : state.delivery)
             ].join(' · '));
+            field('alloy-debug-help').prop('hidden', !state.live_debugging || !state.ready);
             field('alloy-saved').text(state.saved_revision);
             field('alloy-active').text(state.active_revision || 'None');
             field('alloy-pending').text([
@@ -650,6 +653,7 @@ $(function () {
         } catch {
             if (read !== statusRead || operation !== current) return;
             recoverable = false;
+            field('alloy-debug-help').prop('hidden', true);
             field('alloy-status').text('Status unavailable. Settings remain accessible.');
         }
         if (operation && !operation.unconfirmed && Date.now() < operation.deadline) {

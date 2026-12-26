@@ -13,6 +13,11 @@
                 <button type="button" class="btn btn-default" id="alloy-refresh">{{ lang._('Refresh status') }}</button>
             </div>
             <p id="alloy-status" role="status">{{ lang._('Loading service status…') }}</p>
+            <p>
+                <a href="/ui/alloy/status">{{ lang._('Fleet and delivery details') }}</a>
+                · <a href="/ui/diagnostics/log/core/alloy">{{ lang._('Alloy log') }}</a>
+            </p>
+            <p class="help-block" id="alloy-debug-help" hidden>{{ lang._('Live debugging is enabled. From a trusted connection to the configured Alloy listener, open the component and select Live debugging. Samples may contain sensitive data.') }}</p>
             <div>{{ lang._('Saved revision') }} <code id="alloy-saved">—</code></div>
             <div>{{ lang._('Active revision') }} <code id="alloy-active">—</code></div>
             <p class="text-warning" id="alloy-pending"></p>

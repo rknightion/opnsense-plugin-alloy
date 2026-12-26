@@ -40,7 +40,10 @@ test:
     php tests/state_allocation.php
     php tests/probe_tls.php
     php tests/service_queue.php
+    php tests/telemetry.php
     php tests/ui.php
+    node --input-type=module --check < src/opnsense/www/js/alloy-status.js
+    node --input-type=module --check < src/opnsense/www/js/widgets/Alloy.js
     just migration-check
     node --check src/opnsense/www/js/alloy.js
     node --check tests/lab/ui.js
@@ -135,6 +138,11 @@ recover id:
 [group('lab')]
 lab-acceptance:
     php tests/lab/acceptance.php --disposable-guest
+
+# Exercise Fleet polling, a simulated outage and both writers on loopback.
+[group('lab')]
+lab-telemetry:
+    php -d allow_url_fopen=1 tests/lab/telemetry.php --disposable-guest
 
 # Recreate interrupted activation phases on the acceptance guest.
 [group('lab')]

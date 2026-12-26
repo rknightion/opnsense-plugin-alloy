@@ -316,7 +316,7 @@ final class Runtime
         return $owners === [$pid];
     }
 
-    private static function probe(array $active, ?array $identity, string $endpoint = 'ready'): bool
+    private static function probe(array $active, ?array $identity, string $endpoint = 'ready', ?string &$body = null): bool
     {
         if (!$identity) {
             return false;
@@ -347,11 +347,43 @@ final class Runtime
             $password = self::get("$id/environment")['ALLOY_HTTP_PASSWORD'];
             $auth = 'Authorization: Basic ' . base64_encode($runtime['http_user'] . ':' . $password) . "\r\n";
         }
-        @fwrite($stream, "GET /-/$endpoint HTTP/1.1\r\nHost: $host:$port\r\n" . $auth . "Connection: close\r\n\r\n");
+        $target = $endpoint === 'metrics' ? '/metrics' : "/-/$endpoint";
+        // HTTP/1.0 and no compression keep the metrics response close-delimited.
+        @fwrite($stream, "GET $target HTTP/1.0\r\nHost: $host:$port\r\n" . $auth . "Connection: close\r\n\r\n");
         $line = @fgets($stream, 256);
+        $ok = $line && preg_match('#^HTTP/1\.[01] 200 #', $line);
+        if ($ok && $endpoint === 'metrics') {
+            $body = self::metricsBody($stream);
+            $ok = $body !== null;
+        }
         fclose($stream);
-        return $line && preg_match('#^HTTP/1\.[01] 200 #', $line)
-            && self::ownsSocket($identity[0], $ip, $port) && self::child($active) === $identity;
+        return $ok && self::ownsSocket($identity[0], $ip, $port) && self::child($active) === $identity;
+    }
+
+    private static function metricsBody($stream): ?string
+    {
+        $deadline = microtime(true) + 1;
+        $response = '';
+        while (!feof($stream)) {
+            if (microtime(true) >= $deadline || strlen($response) > Telemetry::MAX_BYTES + 16384) {
+                return null;
+            }
+            $chunk = @fread($stream, 16384);
+            if ($chunk === false || ($chunk === '' && !feof($stream))) {
+                return null;
+            }
+            $response .= $chunk;
+        }
+        $parts = explode("\r\n\r\n", $response, 2);
+        if (count($parts) !== 2 || strlen($parts[0]) > 16384 || strlen($parts[1]) > Telemetry::MAX_BYTES
+            || !str_ends_with($parts[1], "\n") || preg_match('/^(Transfer-Encoding|Content-Encoding):/mi', $parts[0])) {
+            return null;
+        }
+        if (preg_match('/^Content-Length:\s*([^\r\n]*)/mi', $parts[0], $length)
+            && $length[1] !== (string)strlen($parts[1])) {
+            return null;
+        }
+        return $parts[1];
     }
 
     private static function running(): bool
@@ -772,6 +804,10 @@ final class Runtime
         $snapshot = Config::snapshot();
         $active = self::get('active');
         $child = self::child($active);
+        $general = !empty($active['generation'])
+            ? self::get($active['generation'] . '/snapshot')['alloy']['general'] ?? [] : [];
+        $mode = $general['mode'] ?? null;
+        $metrics = self::probe($active, $child, 'metrics', $body) ? $body : '';
         $operation = $id ? self::get("job-$id") : [];
         $journal = self::get('journal');
         $recoverable = false;
@@ -787,7 +823,7 @@ final class Runtime
             'process' => self::processState($child),
             'ready' => self::probe($active, $child),
             'health' => !$child ? 'unknown' : (self::probe($active, $child, 'healthy') ? 'healthy' : 'unhealthy'),
-            'fleet' => 'unknown', 'delivery' => 'unknown',
+            'mode' => $mode, 'live_debugging' => $general['live_debugging'] ?? null,
             'restore_required' => (self::restored($snapshot) && !self::interruptedMove($snapshot)) || (bool)self::get('restore'),
             'rejected_revision' => self::get('rejected')['revision'] ?? null,
             'maintenance' => self::get('maintenance')['phase'] ?? null,
@@ -795,7 +831,7 @@ final class Runtime
             'recoverable' => $recoverable,
             'operation' => $operation ? ['id' => $id, 'result' => $operation['result'],
                 'reason' => $operation['reason'] ?? null] : null,
-        ];
+        ] + Telemetry::parse($metrics, $mode !== 'local');
     }
 
     private static function expire(): void

@@ -11,6 +11,10 @@ Status: approved for implementation by delegated non-interactive EGM review on 2
 
 This design records how the [plugin](../README.md) separates package management, local process configuration and Fleet-owned telemetry pipelines.
 
+## Cloud diagnostics
+
+The [status API](api.md#service) exposes a fixed set of counters from the active managed child. Use its configured authentication, TLS pin and client identity. Reject incomplete or oversized responses and treat missing evidence as unknown. Keep Fleet load, process readiness and receiver delivery distinct. The read-only page and dashboard share the status privilege. The native log route keeps its core permissions.
+
 ## Reliability changes
 
 The status API and service command distinguish a managed child, a restarting supervisor and a surviving child. Only an idle service journal outside package maintenance can be recovered through the administrator API. Recovery uses the normal queue, checks the saved revision and binds the worker to the journal digest. Rollback failure retains the journal. Interrupted clients query their original operation.
