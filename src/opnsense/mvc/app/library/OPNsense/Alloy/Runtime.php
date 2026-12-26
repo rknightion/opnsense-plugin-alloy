@@ -488,6 +488,11 @@ final class Runtime
             self::allocate($marker, $expected, $record);
             $record = $expected;
         }
+        // The completed marker records who received the directory at allocation.
+        // Each generation selects its own account, including during rollback.
+        Candidates::check(in_array($record['user'] ?? null, ['root', 'alloy'], true)
+            && in_array($user, ['root', 'alloy'], true));
+        $expected['user'] = $record['user'];
         Candidates::check($record === $expected && is_dir($path) && realpath($path) === $path);
         // Verify traversal and access after dropping privileges. Never source the path as shell text.
         $cmd = ['/bin/timeout', '20', '/usr/bin/su', '-m', $user, '-c',
