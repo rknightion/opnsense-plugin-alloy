@@ -12,6 +12,8 @@
     let saved = fixture.get;
     const targetId = '33333333-3333-4333-8333-333333333333';
     const blockId = '44444444-4444-4444-8444-444444444444';
+    saved.alloy.fleet.attributes = {'site=zone': 'west'};
+    saved.alloy.metrics.labels = {job: 'first\nother=second'};
     let job;
     let failure;
 
@@ -118,6 +120,8 @@
             && !('token' in last().body.alloy.fleet) && !element('general.enabled').checked
             && element('general.mode').value === 'fleet' && element('general.port').value === '12345'
             && element('general.stability').value === 'generally-available', 'Fresh defaults or blank secret');
+        check(last().body.alloy.fleet.attributes['site=zone'] === 'west'
+            && last().body.alloy.metrics.labels.job === 'first\nother=second', 'Map round trip changed an API value');
         check(element('metrics.enabled').matches(':disabled') && element('alloy-status').textContent.includes('stopped'),
             'Fleet isolation or stopped-service editing');
         await click(element('general.enabled'));

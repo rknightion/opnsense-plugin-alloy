@@ -141,10 +141,22 @@ $(function () {
     }
 
     function formatMap(map) {
-        return Object.entries(map || {}).map(([k, v]) => k + '=' + v).join('\n');
+        const entries = Object.entries(map || {});
+        if (entries.some(([key, value]) => key.trim() !== key || /[=\r\n]/.test(key)
+            || key.startsWith('{') || /[\r\n]/.test(value))) {
+            return JSON.stringify(map, null, 2);
+        }
+        return entries.map(([k, v]) => k + '=' + v).join('\n');
     }
 
     function parseMap(value, label) {
+        if (value.trimStart().startsWith('{')) {
+            const parsed = JSON.parse(value);
+            if (Object.values(parsed).some(entry => typeof entry !== 'string')) {
+                throw new Error(label + ' needs string values.');
+            }
+            return parsed;
+        }
         const map = Object.create(null);
         for (const line of value.split(/\r?\n/)) {
             if (!line.trim()) continue;
