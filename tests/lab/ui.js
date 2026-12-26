@@ -203,6 +203,17 @@
         nextJob = {result: 'conflict', reason: 'apply_required'};
         await click(query('[data-service="start"]'));
         check(/apply saved settings/i.test(message()) && !message().includes('apply_required'), 'Missing conflict guidance');
+        nextJob = {result: 'conflict', phase: 'checking_space', reason: 'insufficient_space'};
+        await click(query('[data-service="moveStorage"]'));
+        check(/free space/i.test(message()) && /reserve/i.test(message()) && !message().includes('insufficient_space'),
+            'Missing pre-stop capacity guidance');
+        nextJob = {result: 'failed-restored', phase: 'copying', reason: 'copy_failed'};
+        await click(query('[data-service="moveStorage"]'));
+        check(/copy/i.test(message()) && /restored/i.test(message()) && /offline/i.test(message()),
+            'Lost copy failure or rollback outcome');
+        nextJob = {result: 'failed', phase: 'private-phase', reason: 'private-diagnostic'};
+        await click(apply);
+        check(!message().includes('private') && /failed/i.test(message()), 'Non-public diagnostic shown');
         job = null;
     }
 

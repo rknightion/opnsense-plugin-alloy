@@ -79,6 +79,19 @@ $(function () {
         restore_required: 'Check the restored settings, then use Apply saved settings.',
         move_required: 'Use Move storage to change an existing storage directory.',
         unsafe_move: 'Check storage ownership and choose a safe, empty destination.',
+        insufficient_space: 'The target needs enough free space for the queue and a reserve of 5% or 16 MiB, whichever is larger.',
+        space_unavailable: 'Could not check free space. Verify the target filesystem is mounted and accessible.',
+        copy_failed: 'The storage copy failed. Keep any partial copy offline and use a fresh, empty target.',
+        storage_failed: 'Check storage ownership, permissions and the service account.',
+        move_failed: 'Check the saved storage path and keep the unused copy offline.',
+        preflight_failed: 'Check the active configuration and the plugin state directory.',
+        validation_failed: 'Validate the saved settings and check the configured sources.',
+        activation_failed: 'Check the active revision and whether recovery is required.',
+        commit_failed: 'Check the saved and active revisions and any recovery message.',
+        stop_failed: 'Check the supervisor and collector before retrying.',
+        start_failed: 'Check the listener, service account and readiness.',
+        recovery_failed: 'Preserve the journal and follow the recovery instructions.',
+        interrupted: 'An interrupted operation was recovered. Check the active revision.',
         busy: 'Another operation is in progress. Refresh status before continuing.',
         maintenance: 'Wait for package maintenance to finish and refresh status.',
         recovery_required: 'Refresh status and follow the recovery instructions.',
@@ -792,6 +805,12 @@ $(function () {
     }
 
     function showResult(action, job) {
+        const phases = {
+            preflight: 'Preflight', validating: 'Validation', checking_space: 'Capacity check',
+            copying: 'Copying storage', moving: 'Updating storage', storage: 'Storage access',
+            activating: 'Activation', starting: 'Startup', stopping: 'Shutdown',
+            committing: 'Commit', recovering: 'Recovery'
+        };
         const results = {
             'failed-restored': 'The previous configuration was restored. Check the rejected revision before applying again.',
             'failed-stopped': 'Alloy is stopped. Check the saved settings and recovery instructions.',
@@ -800,8 +819,10 @@ $(function () {
             failed: 'The operation failed. Check service status and the system log.'
         };
         const ok = job.result === 'succeeded';
-        const reason = Object.hasOwn(hints, job.reason) ? hints[job.reason]
-            : Object.hasOwn(results, job.result) ? results[job.result] : results.failed;
+        const phase = Object.hasOwn(phases, job.phase) ? phases[job.phase] + '. ' : '';
+        const hint = Object.hasOwn(hints, job.reason) ? hints[job.reason] : '';
+        const outcome = Object.hasOwn(results, job.result) ? results[job.result] : results.failed;
+        const reason = phase + [hint, hint && job.result === 'conflict' ? '' : outcome].filter(Boolean).join(' ');
         field('alloy-operation').attr('class', ok ? 'text-success' : 'text-danger')
             .text(action + ': ' + (ok ? 'succeeded' : reason));
     }

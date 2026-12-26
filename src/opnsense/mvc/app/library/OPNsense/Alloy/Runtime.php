@@ -15,6 +15,21 @@ final class Runtime
     private const DIR = Candidates::PRIVATE_DIR;
     private const UUID = '/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/D';
     private static ?string $request = null;
+    // One worker runs one job. This diagnostic phase never changes journal recovery semantics.
+    private static string $step = 'preflight';
+    private const FAILURES = [
+        'preflight' => 'preflight_failed', 'validating' => 'validation_failed',
+        'stopping' => 'stop_failed', 'storage' => 'storage_failed',
+        'checking_space' => 'space_unavailable', 'copying' => 'copy_failed',
+        'moving' => 'move_failed', 'activating' => 'activation_failed',
+        'starting' => 'start_failed', 'committing' => 'commit_failed',
+        'recovering' => 'recovery_failed',
+    ];
+    private const REASONS = [
+        'busy', 'stale', 'maintenance', 'restore_required', 'apply_required', 'unsafe_move',
+        'recovery_required', 'handover', 'no_recovery', 'invalid_configuration', 'unreadable_source',
+        'insufficient_space', 'interrupted', 'unmatched_source',
+    ];
 
     private static function lock(string $name, callable $fn): mixed
     {
@@ -581,21 +596,104 @@ final class Runtime
 
     private static function phase(array $transaction, string $phase): void
     {
-        self::put('journal', ['phase' => $phase, 'request' => $transaction['request'] ?? self::$request] + $transaction);
+        self::put('journal', ['phase' => $phase] + $transaction);
     }
 
-    private static function finish(array $transaction, string $result): string
+    private static function failure(?Throwable $error = null): array
     {
-        $id = $transaction['request'] ?? self::$request;
+        $reason = self::FAILURES[self::$step];
+        if (($error instanceof DomainException || $error instanceof \InvalidArgumentException)
+            && in_array($error->getMessage(), self::REASONS, true)) {
+            $reason = $error->getMessage();
+        }
+        return ['phase' => self::$step, 'reason' => $reason];
+    }
+
+    private static function diagnostic(array $job): array
+    {
+        $phase = $job['phase'] ?? null;
+        $reason = $job['reason'] ?? null;
+        return [
+            'phase' => is_string($phase) && isset(self::FAILURES[$phase]) ? $phase : null,
+            'reason' => in_array($reason, self::REASONS, true) || in_array($reason, self::FAILURES, true)
+                ? $reason : null,
+        ];
+    }
+
+    private static function record(string $id, array $job, string $result, ?array $failure): void
+    {
+        $job['result'] = $result;
+        unset($job['phase'], $job['reason']);
+        self::put("job-$id", $job + ($failure ?? []));
+        if (!$failure) {
+            return;
+        }
+        $action = in_array($job['action'], ['start', 'stop', 'restart', 'apply', 'moveStorage', 'recover'], true)
+            ? $job['action'] : 'unknown';
+        // Job persistence and rollback must still complete if the local log is unavailable.
+        try {
+            openlog('alloy', LOG_PID, LOG_DAEMON);
+            syslog(LOG_ERR, "operation=$action result=$result phase={$failure['phase']} reason={$failure['reason']}");
+            closelog();
+        } catch (Throwable) {
+            // Never log a raw exception or validation output.
+        }
+    }
+
+    private static function finish(array $transaction, string $result, ?array $failure = null): string
+    {
+        $id = $transaction['request'] ?? null;
         if ($id && preg_match(self::UUID, $id) && ($job = self::get("job-$id"))) {
-            $job['result'] = $result;
-            self::put("job-$id", $job);
+            $prior = self::diagnostic($job);
+            if ($result !== 'succeeded' && !$failure) {
+                $failure = $prior['phase'] && $prior['reason'] ? $prior
+                    : ['phase' => 'recovering', 'reason' => 'interrupted'];
+            }
+            if ($job['result'] !== $result || ($failure && $prior !== $failure)) {
+                self::record($id, $job, $result, $failure);
+            }
         }
         self::remove('journal');
         return $result;
     }
 
-    private static function failed(array $transaction): string
+    private static function failed(array $transaction, ?array $failure = null): string
+    {
+        $id = $transaction['request'] ?? null;
+        $job = [];
+        if ($failure && $id) {
+            // Save the cause before rollback can interrupt this worker. Keep the job pending.
+            try {
+                $job = self::get("job-$id");
+                if ($job) {
+                    self::put("job-$id", $failure + $job);
+                }
+            } catch (Throwable) {
+                // A diagnostic write must not prevent rollback. Retry at terminal publication.
+            }
+        }
+        self::$step = 'recovering';
+        try {
+            $incomplete = self::rollback($transaction);
+        } catch (Throwable $error) {
+            if (!$job) {
+                throw $error;
+            }
+            $incomplete = $error instanceof DomainException ? 'conflict' : 'failed';
+        }
+        if ($incomplete !== null) {
+            // Publish under the service lock, leaving the journal for the next recovery.
+            if ($job) {
+                self::record($id, $job, $incomplete, $failure);
+            }
+            return $incomplete;
+        }
+        $restored = $transaction['running'] && !empty($transaction['old']['generation']);
+        return self::finish($transaction, $restored ? 'failed-restored' : 'failed-stopped', $failure);
+    }
+
+    /** Return the observed outcome only if the journal still needs recovery. */
+    private static function rollback(array $transaction): ?string
     {
         if (!self::stop()) {
             return 'failed-stopping';
@@ -617,8 +715,7 @@ final class Runtime
         if (isset($new['generation']) && $new['generation'] !== ($old['generation'] ?? '')) {
             Candidates::discard($new['generation']);
         }
-        $result = $transaction['running'] && !empty($old['generation']) ? 'failed-restored' : 'failed-stopped';
-        return self::finish($transaction, $result);
+        return null;
     }
 
     private static function resume(array $active): bool
@@ -662,6 +759,7 @@ final class Runtime
 
     private static function apply(array $snapshot, bool $boot, ?array $move = null): string
     {
+        self::$step = 'validating';
         $old = self::get('active');
         $model = $snapshot['alloy'];
         $enabled = $model['general']['enabled'];
@@ -682,7 +780,9 @@ final class Runtime
         } else {
             self::pin($snapshot, []);
         }
-        $transaction = compact('old', 'new', 'running');
+        // Capture ownership once. A later recovery has its own request, even if
+        // the interrupted operation was started from the CLI or predates IDs.
+        $transaction = compact('old', 'new', 'running') + ['request' => self::$request];
         if ($move) {
             $transaction['move'] = $move;
         }
@@ -693,7 +793,9 @@ final class Runtime
             self::remove('rejected');
             return 'succeeded';
         }
+        self::$step = 'activating';
         self::phase($transaction, 'prepared');
+        self::$step = 'stopping';
         self::phase($transaction, 'stopping');
         if (!self::stop()) {
             return 'failed-stopping';
@@ -707,20 +809,24 @@ final class Runtime
                 Candidates::write(self::DIR . "/$id/snapshot.json", $snapshot);
             }
             if ($enabled) {
+                self::$step = 'storage';
                 self::state($snapshot, true, $boot);
             }
+            self::$step = 'activating';
             self::phase($transaction, 'promoted');
             self::put('active', $new);
             if ($enabled && (!$move || $running)) {
+                self::$step = 'starting';
                 self::phase($transaction, 'starting');
                 Candidates::check(self::start($new, $snapshot));
             }
+            self::$step = 'committing';
             self::commit($snapshot, $transaction);
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             if ((self::get('journal')['phase'] ?? '') === 'committed') {
                 return 'succeeded';
             }
-            return self::failed($transaction);
+            return self::failed($transaction, self::failure($error));
         }
         return 'succeeded';
     }
@@ -732,6 +838,7 @@ final class Runtime
             if ($revision !== null && Config::locked(fn() => Config::snapshot()['revision']) !== $revision) {
                 throw new DomainException('stale');
             }
+            self::$step = 'stopping';
             return self::stop() ? 'succeeded' : 'failed-stopping';
         }
         if (self::get('maintenance')) {
@@ -750,6 +857,7 @@ final class Runtime
         }
         $journal = self::get('journal');
         if ($journal) {
+            self::$step = 'recovering';
             if ($journal['phase'] === 'committed') {
                 self::cleanup($journal);
                 if ($action === 'recover') {
@@ -785,9 +893,13 @@ final class Runtime
         if ($action === 'start' && self::running()) {
             return 'succeeded';
         }
-        if ($action === 'restart' && !self::stop()) {
-            return 'failed-stopping';
+        if ($action === 'restart') {
+            self::$step = 'stopping';
+            if (!self::stop()) {
+                return 'failed-stopping';
+            }
         }
+        self::$step = 'starting';
         Candidates::check(in_array($action, ['start', 'restart'], true));
         if (self::resume($active)) {
             return 'succeeded';
@@ -829,8 +941,7 @@ final class Runtime
             'maintenance' => self::get('maintenance')['phase'] ?? null,
             'recovery' => $journal['phase'] ?? null,
             'recoverable' => $recoverable,
-            'operation' => $operation ? ['id' => $id, 'result' => $operation['result'],
-                'reason' => $operation['reason'] ?? null] : null,
+            'operation' => $operation ? ['id' => $id, 'result' => $operation['result']] + self::diagnostic($operation) : null,
         ] + Telemetry::parse($metrics, $mode !== 'local');
     }
 
@@ -929,24 +1040,33 @@ final class Runtime
         Candidates::check($job['nonce'] === $nonce && $job['result'] === 'pending');
         unlink("$queue.claim");
         self::$request = $id;
+        self::$step = 'preflight';
+        $failure = null;
         try {
-            $job['result'] = self::exclusive(function () use ($job) {
+            $result = self::exclusive(function () use ($job) {
                 if ($job['action'] === 'recover' && $job['journal'] !== self::digest(self::get('journal'))) {
                     throw new DomainException('no_recovery');
                 }
                 return self::operate($job['action'], $job['revision'], $job['target']);
             });
-        } catch (DomainException $error) {
-            $job['result'] = 'conflict';
-            if (in_array($error->getMessage(), ['busy', 'stale', 'maintenance', 'restore_required',
-                'apply_required', 'unsafe_move', 'recovery_required', 'handover', 'no_recovery'], true)) {
-                $job['reason'] = $error->getMessage();
-            }
-        } catch (Throwable) {
-            $job['result'] = 'failed';
+        } catch (Throwable $error) {
+            $result = $error instanceof DomainException ? 'conflict' : 'failed';
+            $failure = self::failure($error);
+        } finally {
+            self::$request = null;
         }
-        self::put("job-$id", $job);
-        return $job['result'];
+        // Rollback may already have published a terminal outcome under the service lock.
+        $current = self::get("job-$id");
+        if (($current['result'] ?? '') !== 'pending') {
+            return $current['result'] ?? $result;
+        }
+        // A terminal write may have failed after the cause was saved on the pending job.
+        $prior = self::diagnostic($current);
+        if ($prior['phase'] && $prior['reason']) {
+            $failure = $prior;
+        }
+        self::record($id, $job, $result, $result === 'succeeded' ? null : ($failure ?? self::failure()));
+        return $result;
     }
 
     private static function exclusive(callable $fn): mixed
@@ -1235,20 +1355,47 @@ final class Runtime
             || (file_exists($target) && (!is_dir($target) || scandir($target) !== ['.', '..']))) {
             throw new DomainException('unsafe_move');
         }
+        self::$step = 'storage';
         self::storageRoot($target);
+        // Count bytes only while the collector is running. Hash a stable tree after stop.
+        $bytes = 0;
+        foreach (self::storageEntries($prior['storage']) as $entry) {
+            $bytes += $entry->getSize();
+        }
+        self::requireSpace($target, $bytes);
         $snapshot = $before;
         $snapshot['alloy']['general']['storage'] = $target;
         $snapshot['revision'] = self::uuid();
         return self::apply($snapshot, false, compact('target', 'before', 'prior'));
     }
 
-    private static function inventory(string $dir): array
+    private static function requireSpace(string $target, int $bytes): void
+    {
+        self::$step = 'checking_space';
+        $available = disk_free_space($target);
+        // Allow for allocation overhead and growth between the two checks.
+        if ($available === false) {
+            throw new DomainException('space_unavailable');
+        }
+        if ($available < $bytes + max(16 * 1024 * 1024, ceil($bytes / 20))) {
+            throw new DomainException('insufficient_space');
+        }
+    }
+
+    private static function storageEntries(string $dir): iterable
     {
         Candidates::check(realpath($dir) === $dir && is_dir($dir));
-        $files = [];
         $entries = new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS);
         foreach (new \RecursiveIteratorIterator($entries, \RecursiveIteratorIterator::SELF_FIRST) as $entry) {
             Candidates::check(!$entry->isLink() && ($entry->isFile() || $entry->isDir()));
+            yield $entry;
+        }
+    }
+
+    private static function inventory(string $dir): array
+    {
+        $files = [];
+        foreach (self::storageEntries($dir) as $entry) {
             $name = substr($entry->getPathname(), strlen($dir));
             $digest = $entry->isFile() ? hash_file('sha256', $entry->getPathname()) : null;
             Candidates::check($digest !== false);
@@ -1266,13 +1413,16 @@ final class Runtime
         $new = $transaction['new']['storage'];
         $user = $transaction['new']['user'];
         // Keep the original stopped tree as the rollback snapshot. Never merge queues.
+        self::$step = 'copying';
         $inventory = self::inventory($old);
-        Candidates::check(disk_free_space($move['target']) > array_sum(array_column($inventory, 2)));
+        self::requireSpace($move['target'], array_sum(array_column($inventory, 2)));
+        self::$step = 'copying';
         Candidates::check(!file_exists($new) && !is_link($new));
         self::run(['/bin/cp', '-Rp', $old, $new]);
         Candidates::check(self::inventory($new) === $inventory);
         self::run(['/usr/sbin/chown', '-R', $user . ($user === 'root' ? ':wheel' : ':alloy'), $new]);
         Candidates::sync($move['target']);
+        self::$step = 'moving';
         self::put('state-' . $before['state'], self::moveMarker($transaction));
         return self::lock('writer', fn() => Config::locked(function () use ($before, $move, $transaction) {
             Candidates::check(self::digest(Config::snapshot()) === self::digest($before));

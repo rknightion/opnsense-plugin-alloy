@@ -87,7 +87,7 @@ Validate can also supply a plan for Set. Plans are single-use and tied to the ex
 | `delivery` | `loss-reported` for positive failures or drops, otherwise `activity` for positive log sends or `unknown`. |
 | `restore_required`, `maintenance` | Configuration restore indicator and any package maintenance phase. |
 | `recovery`, `recoverable` | Journal phase and whether you can request recovery. A phase can belong to work still in progress. |
-| `operation` | Requested job's `id`, `result` and optional explanation in `reason`. Returns `null` without a matching job. |
+| `operation` | Requested job's `id`, `result` and optional failure codes in `phase` and `reason`. Returns `null` without a matching job. |
 
 Missing numbers and unknown synchronisation are `null`. Writer counters aggregate all destinations and can reset at restart. Status excludes raw series, labels, hashes and credentials. Check actual receipt at the destination.
 
@@ -114,6 +114,8 @@ Replace both IDs in this example before posting to Apply.
 ```
 
 HTTP 202 returns `operation_id` equal to `request_id` and a `result`. While the result is `pending`, poll status with the same ID. A job can finish with `succeeded`, `conflict`, `failed`, `failed-restored`, `failed-stopped` or `failed-stopping`. Inspect `reason` and [check the outcome](troubleshooting.md#service-operation-failed) before another change. A successful recovery job leaves the original operation's outcome separate.
+
+Use `operation.phase` to locate a failure and `result` to determine what happened to collection. For example, `checking_space` can report `insufficient_space` or `space_unavailable`. A job with `copying` and `copy_failed` can still end in `failed-restored`. These fields can be absent or null for older jobs, pending operations and successes. Check `recovery` separately for a live journal.
 
 If the response is lost, look up the original ID first. Retry promptly with the same action, ID and arguments. Only an unclaimed job can be resubmitted. A claimed job returns its existing result. Changing the action or arguments under a retained ID causes a conflict. Job records older than 86400 seconds can expire on a later submission. Reconcile the current state before acting on an old request.
 
