@@ -16,6 +16,8 @@ binary, run `ALLOY_BIN=/path/to/alloy just check` with PHP 8.5.
 Rehearse [migration and rollback](docs/migration.md) before replacing an unmanaged collector.
 There is no qualified release yet. See the [design](docs/design.md) for the
 package and migration plan and [testing guide](docs/testing.md) for the proof required.
+The [distribution guide](docs/distribution.md) covers offline lab bundles,
+catalogue signing and the separate client trust setup.
 
 Run `just` to list tasks and `just check` for portable checks.
 The [native test](docs/testing.md) packages and exercises Grafana's FreeBSD

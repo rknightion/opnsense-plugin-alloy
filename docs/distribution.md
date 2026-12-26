@@ -4,7 +4,7 @@ The initial track is a **lab candidate** for OPNsense 26.7, FreeBSD 15 amd64 and
 
 ## Build once
 
-Use a clean FreeBSD 15.1 amd64 builder with PHP 8.5, its filter extension, pkg, OpenSSL, bash and just. Check out the reviewed commit. Run these recipes in order.
+Use a clean FreeBSD 15.1 amd64 builder with PHP 8.5, its filter and ctype extensions, pkg, OpenSSL, git, bash and just. Check out the reviewed commit. The CI VM receives the commit in `GITHUB_SHA`. A local checkout uses `git rev-parse HEAD` with that variable unset. Run these recipes in order.
 
 ```sh
 just package-runtime

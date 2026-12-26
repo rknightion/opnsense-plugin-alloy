@@ -1,4 +1,6 @@
 /codex/
 /dist/
+/release/
+/signed-output/
 /.build/
 .DS_Store

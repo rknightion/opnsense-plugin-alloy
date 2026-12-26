@@ -24,9 +24,10 @@ jobs:
       - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           release: '15.1'
+          copyback: true
           envs: GITHUB_SHA
           prepare: |
-            env ASSUME_ALWAYS_YES=yes pkg install -y bash just php85 php85-filter ca_root_nss
+            env ASSUME_ALWAYS_YES=yes pkg install -y bash just php85 php85-filter php85-ctype ca_root_nss
           run: |
             set -eu
             just package-runtime

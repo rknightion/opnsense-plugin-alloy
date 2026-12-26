@@ -4,6 +4,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/recover.php';
+
 const REPO = __DIR__ . '/..';
 const TEMPLATES = REPO . '/packaging/repository';
 const OPENSSL_BIN = '/usr/bin/openssl';
@@ -67,42 +69,49 @@ function releaseInputs(): array
 function copyPair(string $source, string $target, array $inputs): array
 {
     $hashes = [];
+    $manifests = [];
     foreach ($inputs['packages'] as $name => $version) {
         $base = "$name-$version.pkg";
         $file = "$target/$base";
         checkRepository(is_file("$source/$base") && !is_link("$source/$base"), "Missing $base");
-        copy("$source/$base", $file);
+        checkRepository(copy("$source/$base", $file), "Cannot stage $base");
         $manifest = json_decode(repositoryRun(['/usr/bin/tar', '-xOf', $file, '+MANIFEST']), true, flags: JSON_THROW_ON_ERROR);
+        $manifests[$name] = $manifest;
         $annotations = $manifest['annotations'];
-        checkRepository($manifest['name'] === $name && $manifest['version'] === $version
-            && $manifest['abi'] === $inputs['track']['abi']
+        checkRepository($manifest['abi'] === $inputs['track']['abi']
             && $annotations['alloy_binary_sha256'] === $inputs['upstream']['binary_sha256']
             && $annotations['alloy_schema_min'] === $inputs['upstream']['schema_min']
             && $annotations['alloy_schema_max'] === $inputs['upstream']['schema_max'], 'Incompatible release metadata');
         if ($name === 'os-alloy') {
-            checkRepository($manifest['deps']['alloy-runtime']['version'] === $inputs['packages']['alloy-runtime']
-                && $annotations['product_abi'] === $inputs['track']['opnsense']
+            checkRepository($annotations['product_abi'] === $inputs['track']['opnsense']
                 && $annotations['product_tier'] === '4', 'Mismatched plugin and runtime');
         }
         $hashes[$base] = hash_file('sha256', $file);
     }
+    checkRepository(validateTargets($manifests) === $inputs['packages'], 'Unexpected package versions');
     return $hashes;
+}
+
+function sourceRevision(): string
+{
+    $revision = getenv('GITHUB_SHA') ?: trim(repositoryRun(['git', '-C', REPO, 'rev-parse', 'HEAD']));
+    checkRepository(preg_match('/^[a-f0-9]{40}$/D', $revision) === 1, 'Missing source commit');
+    return $revision;
 }
 
 function bundle(string $dist, string $destination): void
 {
     $dir = newDirectory($destination);
     $report = releaseInputs();
+    $report['source_commit'] = sourceRevision();
     $report['sha256'] = copyPair($dist, $dir, $report);
     $library = REPO . '/src/opnsense/mvc/app/library/OPNsense/Alloy';
     foreach ([__DIR__ . '/migrate.php', __DIR__ . '/recover.php', "$library/Renderer.php",
         "$library/Fragments.php", "$library/Catalogue.php"] as $source) {
         $base = basename($source);
-        copy($source, "$dir/$base");
+        checkRepository(is_file($source) && !is_link($source) && copy($source, "$dir/$base"), "Cannot stage $base");
         $report['sha256'][$base] = hash_file('sha256', "$dir/$base");
     }
-    $report['source_commit'] = getenv('GITHUB_SHA') ?: trim(repositoryRun(['git', 'rev-parse', 'HEAD']));
-    checkRepository(preg_match('/^[a-f0-9]{40}$/D', $report['source_commit']) === 1, 'Missing source commit');
     // The migration tool can consume this directory directly after the bundle
     // is copied into a private location and independently verified.
     file_put_contents("$dir/release.json", json_encode([
@@ -134,6 +143,7 @@ function signCatalogue(string $source, string $destination, string $pem, string 
         && !str_starts_with($key, realpath(REPO) . '/')
         && !str_starts_with($key, realpath($source) . '/'), 'Use a private key outside the workspace and release bundle');
     $report = repositoryJson("$source/manifest.json");
+    checkRepository($report['source_commit'] === sourceRevision(), 'Bundle source does not match this checkout');
     $inputs = releaseInputs();
     foreach ($inputs as $field => $value) {
         checkRepository($report[$field] === $value, 'Bundle does not match the reviewed release');

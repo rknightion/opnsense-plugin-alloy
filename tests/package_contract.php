@@ -103,6 +103,14 @@ expect($runtime['name'] === 'alloy-runtime' && str_contains($preflight, 'for own
 expect(!isset($runtime['deps']), 'Standalone runtime must not require the plugin');
 echo "Runtime manifest and licence checked\n";
 
+$selector = [PHP_BINARY, 'tools/repository.php', 'track'];
+$track = json_decode(run([...$selector, '26.7', $release['abi']]), true, flags: JSON_THROW_ON_ERROR);
+expect($track['opnsense'] === '26.7' && $track['abi'] === $release['abi'] && $track['php'] === '8.5',
+    'Release track and builder target differ');
+run([...$selector, 'unknown', $release['abi']], 1);
+run([...$selector, '26.7', 'unknown'], 1);
+echo "Supported release track selected and unsupported targets refused\n";
+
 if ($argc === 1) {
     exit(0);
 }

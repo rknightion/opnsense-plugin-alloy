@@ -45,6 +45,9 @@ try {
     $key = "$dir/ephemeral.pem";
     repositoryRun([OPENSSL_BIN, 'genrsa', '-out', $key, '2048']);
     bundle(REPO . '/dist', "$dir/bundle");
+    require_once "$dir/bundle/migrate.php";
+    $migration = new Migration("$dir/bundle", new MigrationHost());
+    checkRepository($migration->verifyRelease() === releaseInputs()['packages'], 'Migration receipt did not match the pair');
     signCatalogue("$dir/bundle", "$dir/output", $key, 'packages.example.invalid');
     $catalogue = "$dir/output/www/" . releaseInputs()['track']['path'];
     $trust = "$dir/output/bootstrap";

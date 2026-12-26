@@ -68,6 +68,26 @@ native-test:
 package-plugin:
     php tools/package.php plugin
 
+# Check the signed package pair and wrong-fingerprint rejection on FreeBSD.
+[group('check')]
+catalogue-test:
+    php tests/catalogue.php
+
+# Show the supported release track for the specified OPNsense series and ABI.
+[group('release')]
+release-track family abi:
+    php tools/repository.php track {{ quote(family) }} {{ quote(abi) }}
+
+# Collect both base packages and the offline migration kit for lab use.
+[group('release')]
+release-bundle:
+    php tools/repository.php bundle dist release
+
+# Sign a verified bundle offline and prepare separate bootstrap files.
+[group('release')]
+sign-catalogue source destination pem host:
+    php tools/repository.php sign {{ quote(source) }} {{ quote(destination) }} {{ quote(pem) }} {{ quote(host) }}
+
 # Preserve both installed packages for rollback before upgrading.
 [group('package')]
 retain-packages directory='dist':
