@@ -29,6 +29,6 @@ TLS references resolve against the appliance trust store. If a client CA is sele
 
 `GET /api/alloy/service/status` reports saved and active revisions, process state, readiness, component health, restore or maintenance state and the last rejected revision. Fleet and delivery remain unknown without independent evidence.
 
-POST `apply`, `start`, `restart`, `stop` or `moveStorage` under `/api/alloy/service/` with `expected_revision` and a fresh UUID `request_id`. Move also needs a `target` path. An accepted job returns HTTP 202 with `operation_id`. Poll status with the `request_id` query parameter. Repeating an identical request returns its existing job. Reusing the ID for another action is a conflict.
+POST `apply`, `start`, `restart`, `stop` or `moveStorage` under `/api/alloy/service/` with `expected_revision` and a fresh UUID `request_id`. Move also needs a `target` path. An accepted job returns HTTP 202 with `operation_id`. Poll status with the `request_id` query parameter. If configd cannot accept a request, retry it with the same ID and arguments. An identical retry resubmits only an unclaimed job. Once a worker claims it, retries return the existing operation. Reusing the ID for another action is a conflict.
 
 Treat a 403 as access denied, a 409 as a stale edit or state conflict, a 422 as invalid input and a 503 as an unavailable backend. Re-read the revision after any uncertain write. Never log request bodies.
