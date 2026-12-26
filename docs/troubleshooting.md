@@ -41,7 +41,8 @@ Check for current data at every receiver before declaring recovery. Avoid changi
 | --- | --- |
 | The form focuses a field or fragment | Correct that entry first. For a [customisation](customisations.md), check its target block, braces, order and any deleted source. Then validate again. |
 | Alloy skipped validation | The draft is disabled. Enable it and choose **Validate** to check the rendered configuration before saving. |
-| A source is unreadable | Check the service account's access to the file and each parent directory. Check again after log rotation. |
+| No files matched | Check the highlighted row for a typo or a file that has yet to be created. Check the pattern again after log rotation. |
+| A source is unreadable | Check the highlighted row. The service account needs access to every parent directory and read access to every matching file. Narrow a glob that includes directories or restricted files. |
 | Fleet access needs confirmation | Review the proposed endpoint, identity, service account and exposed variables in [Fleet settings](fleet.md). A change can invalidate earlier trust. |
 | The state decision expired | Validate again. Review the [new queue options](operations.md#choose-what-happens-to-stored-data) before saving. |
 | Settings changed elsewhere | Preserve your intended edits privately, reload saved settings and review the differences. Reapply only the edits you still need. |

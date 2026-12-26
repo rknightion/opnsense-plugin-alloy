@@ -165,6 +165,12 @@ final class Candidates
 
     private static function checkValidation(string $result, array $model): void
     {
+        if (preg_match('/^(unmatched_source|unreadable_source):(0|[1-9][0-9]{0,6})$/D', $result, $match)) {
+            $ids = array_keys(Renderer::logSources($model));
+            $row = $ids[(int)$match[2]] ?? null;
+            self::check($row !== null);
+            throw new ValidationError($match[1], ['field' => "logs.files.$row.path"]);
+        }
         if (preg_match('/^invalid_configuration:([1-9][0-9]{0,6}):([1-9][0-9]{0,6})$/D', $result, $match)) {
             $location = Renderer::locate($model, (int)$match[1], (int)$match[2]);
             throw new ValidationError('invalid_configuration', $location);
@@ -188,7 +194,9 @@ final class Candidates
             self::validateGeneration($id, $position);
             return 'valid';
         } catch (InvalidArgumentException $e) {
-            return $e->getMessage() === 'unreadable_source' ? 'unreadable_source' : 'invalid_configuration' . ($position ?? '');
+            $reason = in_array($e->getMessage(), ['unmatched_source', 'unreadable_source'], true)
+                ? $e->getMessage() : 'invalid_configuration';
+            return $reason . ($position ?? '');
         } finally {
             self::discard($id);
             unlink("$file.claim");
@@ -246,8 +254,7 @@ final class Candidates
             'tls' => isset($certs['http.crt']), 'mode' => $g['mode'],
             'validate' => ['--stability.level=' . $g['stability'],
                 '--feature.community-components.enabled=' . ($g['community'] ? 'true' : 'false')],
-            'sources' => $g['mode'] === 'local' && $model['logs']['enabled']
-                ? array_column($model['logs']['files'], 'path') : [],
+            'sources' => array_values(Renderer::logSources($model)),
         ];
         $environment = $rendered['environment'];
         self::write("$private/runtime.json", $runtime);
@@ -269,13 +276,30 @@ final class Candidates
         ];
     }
 
-    /** Alloy prints source and arbitrary values on stderr. Keep only the position from its first header. */
-    private static function diagnosticPosition($stderr): string
+    /** Run in the launcher as the selected service account, before invoking Alloy. */
+    public static function sourceFailure(array $paths): ?string
+    {
+        foreach (array_values($paths) as $index => $pattern) {
+            $matches = @glob($pattern, GLOB_ERR);
+            if ($matches === []) {
+                return "unmatched_source:$index";
+            }
+            if ($matches === false || array_filter($matches, fn($file) => !is_file($file) || !is_readable($file))) {
+                return "unreadable_source:$index";
+            }
+        }
+        return null;
+    }
+
+    /** Retain only a fixed launcher code and index, or the position from Alloy's first header. */
+    private static function diagnosticPosition($stderr, ?array &$source = null): string
     {
         $header = fgets($stderr, 128);
         // Drain even large diagnostics before waiting for the validator to exit.
         while (!feof($stderr) && fread($stderr, 8192) !== false) {
         }
+        $source = preg_match('/^(unmatched_source|unreadable_source):(0|[1-9][0-9]{0,6})\n$/D', $header ?: '', $match)
+            ? [$match[1], (int)$match[2]] : null;
         return preg_match('/^Error: config\.alloy:([1-9][0-9]{0,6}):([1-9][0-9]{0,6}):/', $header ?: '', $match)
             ? ":$match[1]:$match[2]" : '';
     }
@@ -298,12 +322,20 @@ final class Candidates
         $payload = json_encode($input, JSON_THROW_ON_ERROR);
         $written = fwrite($pipes[0], $payload);
         fclose($pipes[0]);
-        $position = self::diagnosticPosition($pipes[2]);
+        $position = self::diagnosticPosition($pipes[2], $source);
         fclose($pipes[2]);
         $exit = proc_close($process);
         self::check($written === strlen($payload));
-        if ($exit === 1 || $exit === 65) {
-            throw new InvalidArgumentException($exit === 65 ? 'unreadable_source' : 'invalid_configuration');
+        if ($exit === 65) {
+            if ($source && isset($input['sources'][$source[1]])) {
+                $position = ':' . $source[1];
+                throw new InvalidArgumentException($source[0]);
+            }
+            $position = '';
+            throw new InvalidArgumentException('unreadable_source');
+        }
+        if ($exit === 1) {
+            throw new InvalidArgumentException('invalid_configuration');
         }
         self::check($exit === 0);
     }
