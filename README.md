@@ -5,16 +5,20 @@ It manages Grafana Alloy through pkg, the OPNsense settings page and its API.
 Fleet Management owns the pipelines in Fleet mode. Local mode provides guided
 Prometheus and Loki settings with per-block customisation.
 
+Start with the [operator guides on m7kni.io](https://m7kni.io/opnsense-plugin-alloy/).
 Follow the [installation guide](docs/distribution.md#install-from-github-pages)
 to add the signed GitHub Pages package feed. Get versioned packages and trust
 bootstrap files from [GitHub Releases](https://github.com/rknightion/opnsense-plugin-alloy/releases).
 Use the [migration guide](docs/migration.md) if Alloy is already running outside
 pkg.
 
-Open **Services → Grafana Alloy → Settings** as a full administrator. Follow the [first configuration steps](docs/operations.md#first-configuration). Choose Fleet Management
-or Local, then set the stability level and live debugging under General.
-Use Preview and Validate before saving. Save leaves the active collector alone.
-Apply activates the saved revision. Check readiness and delivery separately.
+Open **Services → Grafana Alloy → Settings** as a full administrator. Follow
+the [first configuration steps](docs/operations.md#first-configuration).
+Choose [Fleet Management](docs/fleet.md) or [Local pipelines](docs/local.md).
+Set the stability level and live debugging under [Service](docs/settings.md#service).
+Review the redacted preview and validate before saving. **Save** leaves the
+active collector alone. **Apply saved settings** activates the saved revision.
+Check readiness and delivery separately.
 
 Use [Status](docs/operations.md#monitor-alloy) or the dashboard widget for Fleet
 fetches, queued samples and writer failures. Administrators can open the native
@@ -23,9 +27,9 @@ Alloy log from the same menu.
 The renderer supports both modes. To test it against a local Alloy 1.23.0
 binary, run `ALLOY_BIN=/path/to/alloy just check` with PHP 8.5.
 
-The [design](docs/design.md) describes package management and migration. The
-[distribution guide](docs/distribution.md) also covers offline release bundles,
-catalogue signing and planned upgrades. See the [testing guide](docs/testing.md)
+The [design](docs/design.md) describes package management and migration. See the
+[upgrade and recovery guide](docs/upgrade.md) before changing versions. The
+[publishing guide](docs/publishing.md) covers release bundles and signing. See the [testing guide](docs/testing.md)
 and [appliance qualification log](docs/qualification.md) for test procedures
 and results.
 

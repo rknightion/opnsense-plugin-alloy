@@ -1,0 +1,49 @@
+[site]
+name = "Grafana Alloy for OPNsense"
+description = "Install Grafana Alloy on OPNsense, connect to Grafana Cloud Fleet Management or build local Prometheus and Loki pipelines, and verify delivery."
+author = "Rob Knight"
+keywords = [
+    "OPNsense", "Grafana Alloy", "Grafana Cloud", "Fleet Management",
+    "Prometheus remote write", "Loki", "firewall monitoring", "FreeBSD",
+]
+# Keep maintainer procedures and version-specific test records on GitHub.
+exclude = ["publishing.md", "testing.md", "qualification.md"]
+
+[[site.nav]]
+Home = ["index.md"]
+
+[[site.nav]]
+"Get started" = [
+    { Install = "distribution.md" },
+    { "Migrate an existing collector" = "migration.md" },
+    { "Grafana Cloud Fleet Management" = "fleet.md" },
+    { "Local metrics and logs" = "local.md" },
+]
+
+[[site.nav]]
+"Operate Alloy" = [
+    { "Apply changes and check delivery" = "operations.md" },
+    { "Upgrade and recover" = "upgrade.md" },
+    { Troubleshooting = "troubleshooting.md" },
+]
+
+[[site.nav]]
+Reference = [
+    { Settings = "settings.md" },
+    { "Customise local pipelines" = "customisations.md" },
+    { "Settings and service API" = "api.md" },
+]
+
+[[site.nav]]
+"Design records" = [
+    { "Plugin design and recovery model" = "design.md" },
+]
+
+[assets]
+social_image = "assets/social-card.png"
+social_image_alt = "Grafana Alloy for OPNsense with Grafana Cloud Fleet Management or local pipelines"
+
+[[social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/rknightion/opnsense-plugin-alloy"
+name = "GitHub repository"

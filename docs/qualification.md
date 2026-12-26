@@ -4,6 +4,48 @@ The following tests ran on 26 December 2026. Each result applies to the precise 
 
 The disposable guests ran OPNsense 26.7.11p3, FreeBSD 15.1-RELEASE-p8 amd64 and PHP 8.5.14. Offline tests used synthetic identities, loopback HTTPS and local receivers. The connected guest could reach only the test endpoints and signed package feed. The 1.23.0 runtime was Grafana's FreeBSD amd64 release. The [runtime pin](../packaging/upstream.json) records the upstream commit, archive, binary and licence digests.
 
+## Public release [v1.0.0_4](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_4)
+
+
+[Source](https://github.com/rknightion/opnsense-plugin-alloy/commit/b2e9996d7a0342168f593e4583ad4d0fccbb22eb) · [Change](https://github.com/rknightion/opnsense-plugin-alloy/pull/23) · [Candidate](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51993423052) · [Publication](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51993933685)
+
+Manifest SHA-256 `7445d83978c6584523d99091f328366576e5a4d35a318497cdc148de779cd974`
+
+| Package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| alloy-runtime-1.23.0_4.pkg | 95844876 | ef561fe503aff3f3932d02592e281f5224988c27bac9c4690f39527929086ee5 |
+| os-alloy-1.0.0_4.pkg | 68225 | 6036be39ce53bdd70c3366c1cfeb5b8d233c60c65df5401e7259a2c440b90dba |
+
+A fresh installation passed the Prometheus and Loki receipt checks. Fleet mode omitted local pipelines. A direct upgrade from v1.0.0 with the original pair retained manually preserved the saved and active revision, storage identity and stopped state. Both package integrity checks passed. The new receipt and rollback snapshot remained after staging cleared. The browser saved and read back public preview and live debugging, then restored the original settings. In a simulated Fleet outage, identical content after a successful retry advanced the fetch time while the load gauge still indicated failure. Changed content restored the load gauge.
+
+## Public release [v1.0.0_3](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_3)
+
+
+[Source](https://github.com/rknightion/opnsense-plugin-alloy/commit/967b6b17ed6aa2b508f5ed00b52d3bb02e987866) · [Change](https://github.com/rknightion/opnsense-plugin-alloy/pull/22) · [Candidate](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51991346579) · [Publication](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51992689543)
+
+Manifest SHA-256 `4971530602750ccfcd22bd1aba882fda5f83467c043e92a3262a95d75e2db1d9`
+
+| Package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| alloy-runtime-1.23.0_3.pkg | 95844878 | 9c07d35aaa9d657bb058dc0faf3bdc7099e7adbbf4c671b5e69ae1cb4fe061fa |
+| os-alloy-1.0.0_3.pkg | 64004 | c5b67eaf64f1a9fc9b36998c7fcb08bbd9f72ed28b0a06e1d65e5701f89328c2 |
+
+The upgrade from v1.0.0_2 preserved the disabled configuration and the backup. The native dashboard loaded. A status-only account could read diagnostics while settings, recovery and raw logs remained restricted. After the managed child stopped unexpectedly, the supervisor started a ready replacement. A simulated Fleet HTTP 503 preserved the last successful fetch time.
+
+## Public release [v1.0.0_2](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_2)
+
+
+[Source](https://github.com/rknightion/opnsense-plugin-alloy/commit/00924758e00cc3265bd73b2c27385ba26fb19b7b) · [Change](https://github.com/rknightion/opnsense-plugin-alloy/pull/21) · [Candidate](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51989261597) · [Publication](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51990679871)
+
+Manifest SHA-256 `c708e0adb898b54d5c89516e19c95ae0e2841923dbc4d01c7f10a8909dc8d293`
+
+| Package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| alloy-runtime-1.23.0_2.pkg | 95844879 | baba3656a54d6e1ea0bf0978e9f37085ffd9a33dad1ace1ef4c7098badf5a5af |
+| os-alloy-1.0.0_2.pkg | 58495 | cd68f48d229ffceb6223db83179251d45db3f607c480261389749eb993736d8c |
+
+The signed pair installed on a clean guest. The Prometheus and Loki receivers saw the expected synthetic data. The upgrade from v1.0.0_1 required manual retention of the old pair, then retained the new pair automatically. The stopped collector stayed stopped. A separate rehearsal that replaced only the runtime entered a recovery hold. Restoring the earlier pair allowed the planned upgrade to succeed.
+
 ## Public release v1.0.0_1
 
 [Candidate build](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51959996972) · [Publication](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/51960982240) · [Release files](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_1)
