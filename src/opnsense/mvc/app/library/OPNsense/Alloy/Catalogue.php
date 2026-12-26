@@ -8,6 +8,22 @@ namespace OPNsense\Alloy;
 
 use InvalidArgumentException;
 
+/** The standalone migration renderer also uses these checks. Keep the error code separate from its location. */
+final class ValidationError extends InvalidArgumentException
+{
+    public function __construct(string $code, public readonly array $location)
+    {
+        parent::__construct($code);
+    }
+
+    public static function check(bool $valid, string $code, string $field): void
+    {
+        if (!$valid) {
+            throw new self($code, ['field' => $field]);
+        }
+    }
+}
+
 final class Catalogue
 {
     public const MANAGED_ENV = [
@@ -54,7 +70,7 @@ final class Catalogue
         }
     }
 
-    public static function seconds(string $duration): float
+    public static function seconds(string $duration, ?string $field = null): float
     {
         $units = ['h' => 3600, 'm' => 60, 's' => 1, 'ms' => .001, 'us' => 1e-6, 'µs' => 1e-6, 'μs' => 1e-6, 'ns' => 1e-9];
         $total = 0.0;
@@ -63,7 +79,10 @@ final class Catalogue
             $total += (float)$m[1] * $units[$m[2]];
             $offset += strlen($m[0]);
         }
-        self::check($offset === strlen($duration) && $total >= 1e-9 && $total <= 9223372036, 'duration');
+        if (!($offset === strlen($duration) && $total >= 1e-9 && $total <= 9223372036)) {
+            throw $field === null ? new InvalidArgumentException('duration')
+                : new ValidationError('duration', ['field' => $field]);
+        }
         return $total;
     }
 
@@ -92,7 +111,7 @@ final class Catalogue
             'feature.community-components.enabled' => $g['community'],
             'feature.component-shutdown-deadline' => $g['shutdown'],
         ];
-        foreach ($rows as $row) {
+        foreach ($rows as $id => $row) {
             $flag = $row['flag'];
             $v = $row['value'];
             self::check(!isset($args[$flag]), 'arguments.duplicate');
@@ -101,7 +120,7 @@ final class Catalogue
                 'int' => is_int($v) && $v >= 0,
                 'string' => is_string($v) && $v !== '' && !preg_match('/[\x00-\x1f]/', $v),
                 'duration' => is_string($v) && (($flag === 'cluster.wait-timeout' && in_array($v, ['0', '0s'], true))
-                    || self::seconds($v) > 0),
+                    || self::seconds($v, "arguments.$id.value") > 0),
                 'path' => is_string($v) && self::path($v),
                 'list' => is_array($v) && array_is_list($v) && $v !== []
                     && array_all($v, fn($s) => is_string($s) && preg_match('/^[\w.:-]+$/D', $s)),
