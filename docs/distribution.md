@@ -75,7 +75,9 @@ pkg -R /usr/local/etc/pkg/alloy-repos install -U -r Alloy os-alloy
 pkg info alloy-runtime os-alloy
 ```
 
-Open **Services → Grafana Alloy** in the WebGUI. Review the settings, validate,
+The package refreshes the OPNsense menu and privilege caches on installation,
+upgrade and removal. Reload the WebGUI to see the new pages. Open
+**Services → Grafana Alloy → Settings**. Review the settings, validate,
 save and explicitly Apply. Verify readiness and data arriving at the receivers.
 
 ## Recovery packages

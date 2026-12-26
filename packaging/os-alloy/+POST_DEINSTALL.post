@@ -1,4 +1,6 @@
 set -eu
 if [ "${PKG_UPGRADE:-}" != true ]; then
+    # A direct pkg transaction does not run the Firmware UI cache refresh.
+    /usr/local/bin/php -r 'require_once "/usr/local/etc/inc/config.inc"; (new OPNsense\Core\ACL())->invalidateCache(); (new OPNsense\Base\Menu\MenuSystem())->invalidateCache();'
     /usr/local/etc/rc.d/configd restart
 fi
