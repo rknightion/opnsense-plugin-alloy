@@ -191,6 +191,8 @@ When the running process is ready and its private digest of all runtime inputs m
 
 Log service output through native syslog with a dedicated tag and bounded OPNsense-compatible rotation. The native syslog template inherits the appliance’s rotation and retention limits. Do not expose raw service logs through the plugin API in v1; they may contain sensitive third-party messages. Service status returns only sanitised summaries.
 
+Status checks the child identity and sole listener owner before and after one local connection. It sends readiness, health and metrics requests in order with a shared one-second network budget. Reject all three observations on identity change. Preserve complete health responses if metrics time out, exceed the size limit or have incomplete framing. Activation continues to request readiness alone.
+
 Start after filesystems and networking; do not delay firewall boot waiting for Grafana Cloud. Use normal rc/configd/plugin service registration. Uninstall stops the service and removes owned files while retaining config.xml and mutable state; purge is a separate explicit operation. HA sync is deliberately absent because identity and state are node-specific.
 
 ## Save, apply and recovery protocol

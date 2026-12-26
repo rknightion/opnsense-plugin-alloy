@@ -40,6 +40,7 @@ test:
     php tests/move_recovery.php
     php tests/state_allocation.php
     php tests/probe_tls.php
+    php tests/status_probe.php
     php tests/service_queue.php
     php tests/settings_submit.php
     php tests/telemetry.php

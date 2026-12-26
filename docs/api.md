@@ -75,6 +75,8 @@ Only Set accepts `plan_if_required`. Use a JSON Boolean. If you send either `sta
 
 `GET /api/alloy/service/status` returns a snapshot. Add `?request_id=<uuid>` to retrieve a specific job in `operation`. The [dashboard and status page](operations.md#monitor-alloy) read this endpoint.
 
+Readiness, health and metrics share one local connection and a one-second network budget. Process and socket checks add time to the request. A slow or incomplete metrics response leaves counters unknown. Completed readiness and health results still count unless the process or socket owner changed during the check.
+
 | Field | Meaning |
 | --- | --- |
 | `saved_revision`, `active_revision`, `rejected_revision` | Saved settings, selected revision and any rejected revision. Selection alone does not imply a running process. |
