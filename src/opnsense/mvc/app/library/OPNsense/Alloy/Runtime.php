@@ -65,8 +65,18 @@ final class Runtime
     private static function restored(array $snapshot): bool
     {
         $receipt = self::get('receipt');
-        return ($receipt || $snapshot['revision'] !== '0' || self::get('active'))
-            && ($receipt['digest'] ?? '') !== self::digest($snapshot);
+        if (!$receipt && $snapshot['revision'] === '0' && !self::get('active')) {
+            return false;
+        }
+        if (($receipt['digest'] ?? '') === self::digest($snapshot)) {
+            return false;
+        }
+        // The previous schema omitted this empty default. Existing receipts remain valid.
+        if (($snapshot['alloy']['general']['probe_cert_ref'] ?? null) === '') {
+            unset($snapshot['alloy']['general']['probe_cert_ref']);
+            return ($receipt['digest'] ?? '') !== self::digest($snapshot);
+        }
+        return true;
     }
 
     private static function checkReceipt(array $snapshot): bool
@@ -313,17 +323,7 @@ final class Runtime
         $host = str_contains($ip, ':') ? "[$ip]" : $ip;
         $options = ['socket' => ['bindto' => "$host:0"]];
         if ($runtime['tls']) {
-            // Pin the exact certificate staged from the local trust store, including on wildcard listeners.
-            $fingerprint = openssl_x509_fingerprint(file_get_contents(Candidates::PUBLIC_DIR . "/$id/http.crt"), 'sha256');
-            Candidates::check(is_string($fingerprint));
-            $options['ssl'] = [
-                'peer_fingerprint' => ['sha256' => $fingerprint], 'verify_peer' => false, 'verify_peer_name' => false,
-            ];
-            $dir = Candidates::PUBLIC_DIR . "/$id";
-            if (is_file("$dir/client-ca.crt")) {
-                $options["ssl"]["local_cert"] = "$dir/http.crt";
-                $options["ssl"]["local_pk"] = "$dir/http.key";
-            }
+            $options['ssl'] = Candidates::probeOptions(Candidates::PUBLIC_DIR . "/$id", self::DIR . "/$id");
         }
         $scheme = $runtime['tls'] ? 'tls' : 'tcp';
         $stream = @stream_socket_client("$scheme://$host:$port", $errno, $error, 1, STREAM_CLIENT_CONNECT,

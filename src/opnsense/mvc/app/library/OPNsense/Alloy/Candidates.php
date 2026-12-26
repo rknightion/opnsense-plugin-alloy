@@ -90,16 +90,49 @@ final class Candidates
         $files = [];
         if ($general['cert_ref'] !== '') {
             $pair = Config::certificate($general['cert_ref']);
+            Catalogue::check(isset($pair['key']), 'general.cert_ref');
             $files['http.crt'] = $pair['cert'];
             $files['http.key'] = $pair['key'];
         }
         if ($general['ca_ref'] !== '') {
-            $files['client-ca.crt'] = Config::certificate($general['ca_ref'])['cert'];
+            $ca = Config::certificate($general['ca_ref']);
+            Catalogue::check(!isset($ca['key']), 'general.ca_ref');
+            $files['client-ca.crt'] = $ca['cert'];
+            $files['probe'] = Config::certificate($general['probe_cert_ref']);
         }
         if ($general['mode'] === 'fleet' && $model['fleet']['ca_ref'] !== '') {
             $files['fleet-ca.crt'] = Config::certificate($model['fleet']['ca_ref'])['cert'];
         }
         return $files;
+    }
+
+    public static function stageProbe(string $public, string $private, array $client): void
+    {
+        $ca = "$public/client-ca.crt";
+        $key = @openssl_pkey_get_private($client['key'] ?? '');
+        Catalogue::check($key !== false
+            && @openssl_x509_check_private_key($client['cert'], $key)
+            && !@openssl_x509_check_private_key(file_get_contents("$public/http.crt"), $key)
+            && @openssl_x509_verify($client['cert'], file_get_contents($ca)) === 1
+            && @openssl_x509_checkpurpose($client['cert'], X509_PURPOSE_SSL_CLIENT, [$ca]) === true,
+            'general.probe_cert_ref');
+        self::write("$private/probe.crt", $client['cert']);
+        self::write("$private/probe.key", $client['key']);
+    }
+
+    public static function probeOptions(string $public, string $private): array
+    {
+        // Pin the exact server certificate, including when probing a wildcard listener.
+        $fingerprint = openssl_x509_fingerprint(file_get_contents("$public/http.crt"), 'sha256');
+        self::check(is_string($fingerprint));
+        $options = [
+            'peer_fingerprint' => ['sha256' => $fingerprint], 'verify_peer' => false, 'verify_peer_name' => false,
+        ];
+        if (is_file("$public/client-ca.crt")) {
+            $options['local_cert'] = "$private/probe.crt";
+            $options['local_pk'] = "$private/probe.key";
+        }
+        return $options;
     }
 
     public static function binary(): string
@@ -181,8 +214,11 @@ final class Candidates
         self::directory($public, true);
         $certs = self::certificates($model);
         $files = ['config.alloy' => $rendered['config']] + $certs;
-        foreach ($files as $name => $data) {
+        foreach (array_diff_key($files, ['probe' => true]) as $name => $data) {
             self::write("$public/$name", $data, true);
+        }
+        if (isset($certs['probe'])) {
+            self::stageProbe($public, $private, $certs['probe']);
         }
         $args = $rendered['arguments'];
         if ($storage !== '') {

@@ -27,7 +27,7 @@ final class Renderer
                 'address' => '127.0.0.1', 'port' => 12345, 'user' => 'alloy', 'storage' => '/var/db/alloy',
                 'log_level' => 'info', 'log_format' => 'logfmt', 'live_debugging' => false,
                 'pprof' => false, 'support_bundle' => false, 'reporting' => true, 'community' => false,
-                'http_user' => '', 'http_password' => '', 'cert_ref' => '', 'ca_ref' => '',
+                'http_user' => '', 'http_password' => '', 'cert_ref' => '', 'ca_ref' => '', 'probe_cert_ref' => '',
                 'shutdown' => '60s', 'stop_timeout' => '90s', 'restart_delay' => '30s',
                 'tracing_enabled' => false, 'sampling_fraction' => 0.1, 'send_traceparent' => false,
                 'tracing_outputs' => [],
@@ -109,6 +109,10 @@ final class Renderer
             fn($v) => is_string($v) && preg_match('/^otelcol(\.[a-zA-Z_]\w*)+\.input$/D', $v)), 'general.tracing_outputs');
         C::check(($g['http_user'] === '') === ($g['http_password'] === ''), 'general.http_password');
         C::check($g['ca_ref'] === '' || $g['cert_ref'] !== '', 'general.cert_ref');
+        if ($full) {
+            C::check(($g['ca_ref'] === '') === ($g['probe_cert_ref'] === '')
+                && ($g['probe_cert_ref'] === '' || $g['probe_cert_ref'] !== $g['cert_ref']), 'general.probe_cert_ref');
+        }
 
         $renderer = new self();
         $arguments = C::arguments($g, $m['arguments']);

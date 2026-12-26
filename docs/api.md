@@ -23,7 +23,9 @@ Managed passwords, tokens and environment values return empty. Blank writes reta
 
 In Fleet mode, inspect the endpoint, username, collector ID, OS account and exposed names from Blocks. Only after confirming trust in publishers, submit `acknowledge_fleet: true` for that edit to Validate and Set. Fleet owns the pipelines. No local metrics or logs are appended. If Validate returns `state_plan`, include that ID and a permitted `state_action` with the same edit on Set within five minutes. The new state starts empty unless the operator explicitly confirms the destination is unchanged and retain is offered.
 
-TLS references resolve against the appliance trust store. If a client CA is selected the readiness probe also uses the selected server certificate and key as its client identity. It must support client authentication and chain to that CA.
+TLS references resolve against the appliance trust store. Select a server identity in `general.cert_ref`. To require mutual TLS, also select a client authority in `general.ca_ref` and a separate client identity in `general.probe_cert_ref`. Choose a current certificate issued directly by that authority, valid for TLS client authentication and backed by its own private key. Both probes pin the staged server certificate. The server can use a different authority and a server-only certificate.
+
+Before applying an older mutual TLS configuration, add the probe identity. For server-only TLS leave both client fields empty. The probe key stays in the root-only private generation, outside the dedicated Alloy account's readable files. An administrator running Alloy as root gives it access to root-owned files.
 
 ## Service
 
