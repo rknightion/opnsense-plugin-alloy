@@ -20,20 +20,9 @@ function verifyApi(bool $ok, string $message): void
 }
 
 /** The only HTTP destination is loopback. Verify the configured DNS identity and disable redirects. */
-function exerciseSecrets(string $host, int $port, string $ca, array $admin, array $reader): void
+function fixtureTransport(string $host, int $port, string $ca, array $admin, array $reader, array $hidden): Closure
 {
-    $before = Config::locked(fn() => Config::snapshot());
-    $model = $before['alloy'];
-    $revision = $before['revision'];
-    verifyApi($model['general']['mode'] === 'local' || $revision === '0', 'Use a synthetic local or fresh model');
-    verifyApi($model['fleet']['token'] === '' && $model['fleet']['write_token'] === '', 'Fleet slots already in use');
-    $row = '87792251-4d84-41fe-b321-627673198432';
-    verifyApi(!isset($model['environment'][$row]), 'Fixture row already in use');
-    $keys = ['fleet.token', 'fleet.write_token', "environment.$row.value"];
-    $values = array_map(fn() => 'fixture_' . bin2hex(random_bytes(16)), $keys);
-    [, $original] = Settings::split($model);
-    $hidden = array_merge($values, [$admin['key'], $admin['secret'], $reader['key'], $reader['secret']]);
-    $call = function (string $action, ?array $body = null, int $status = 200, bool $readonly = false)
+    return function (string $action, ?array $body = null, int $status = 200, bool $readonly = false)
         use ($host, $port, $ca, $admin, $reader, $hidden): array {
         $auth = $readonly ? $reader : $admin;
         $headers = [
@@ -51,7 +40,8 @@ function exerciseSecrets(string $host, int $port, string $ca, array $admin, arra
             ],
             'ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host, 'cafile' => $ca],
         ]);
-        $reply = @file_get_contents("https://127.0.0.1:$port/api/alloy/settings/$action", false, $context);
+        $route = $action === 'status' ? 'service/status' : "settings/$action";
+        $reply = @file_get_contents("https://127.0.0.1:$port/api/alloy/$route", false, $context);
         $line = http_get_last_response_headers()[0] ?? '';
         verifyApi(is_string($reply) && preg_match('/^HTTP\/[\d.]+ (\d{3})/', $line, $matches), "$action transport failed");
         verifyApi((int)$matches[1] === $status, "$action expected HTTP $status, received " . (int)$matches[1]);
@@ -63,6 +53,22 @@ function exerciseSecrets(string $host, int $port, string $ca, array $admin, arra
         }
         return $data;
     };
+}
+
+function exerciseSecrets(string $host, int $port, string $ca, array $admin, array $reader): void
+{
+    $before = Config::locked(fn() => Config::snapshot());
+    $model = $before['alloy'];
+    $revision = $before['revision'];
+    verifyApi($model['general']['mode'] === 'local' || $revision === '0', 'Use a synthetic local or fresh model');
+    verifyApi($model['fleet']['token'] === '' && $model['fleet']['write_token'] === '', 'Fleet slots already in use');
+    $row = '87792251-4d84-41fe-b321-627673198432';
+    verifyApi(!isset($model['environment'][$row]), 'Fixture row already in use');
+    $keys = ['fleet.token', 'fleet.write_token', "environment.$row.value"];
+    $values = array_map(fn() => 'fixture_' . bin2hex(random_bytes(16)), $keys);
+    [, $original] = Settings::split($model);
+    $hidden = array_merge($values, [$admin['key'], $admin['secret'], $reader['key'], $reader['secret']]);
+    $call = fixtureTransport($host, $port, $ca, $admin, $reader, $hidden);
     $read = function (bool $present) use ($call, &$revision, $keys, $values, $row, $original): void {
         $response = $call('get');
         verifyApi($response['revision'] === $revision && $response['version'] === 1, 'Unexpected read revision');

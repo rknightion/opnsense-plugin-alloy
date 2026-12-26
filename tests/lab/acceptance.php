@@ -201,6 +201,24 @@ function applyLab(string $revision, $server, string $run, array &$seen, bool $de
     throw new RuntimeException('Timed out waiting for Apply and delivery. Observed ' . implode(', ', array_keys($seen)));
 }
 
+function acceptanceSettings(string $run, string $address, string $file): array
+{
+    $destination = ['enabled' => true, 'token' => "synthetic-$run", 'labels' => ['lab_run' => $run]];
+    return [
+        'general' => ['enabled' => true, 'mode' => 'local', 'reporting' => false],
+        'metrics' => $destination + [
+            'username' => 'metrics', 'url' => "http://$address/api/v1/write",
+            'targets' => ['10000000-0000-4000-8000-000000000001' => [
+                'address' => $address, 'interval' => '15s', 'labels' => ['job' => 'lab'],
+            ]],
+        ],
+        'logs' => $destination + [
+            'username' => 'logs', 'url' => "http://$address/loki/api/v1/push",
+            'files' => ['20000000-0000-4000-8000-000000000002' => ['path' => $file, 'labels' => ['job' => 'lab']]],
+        ],
+    ];
+}
+
 function acceptance(): void
 {
     require_once '/usr/local/etc/inc/config.inc';
@@ -215,20 +233,7 @@ function acceptance(): void
     $address = stream_socket_get_name($server, false);
     $file = Candidates::PUBLIC_DIR . "/acceptance-$run.log";
     Candidates::write($file, "alloy-lab-$run\n", true);
-    $destination = ['enabled' => true, 'token' => "synthetic-$run", 'labels' => ['lab_run' => $run]];
-    $local = [
-        'general' => ['enabled' => true, 'mode' => 'local', 'reporting' => false],
-        'metrics' => $destination + [
-            'username' => 'metrics', 'url' => "http://$address/api/v1/write",
-            'targets' => ['10000000-0000-4000-8000-000000000001' => [
-                'address' => $address, 'interval' => '15s', 'labels' => ['job' => 'lab'],
-            ]],
-        ],
-        'logs' => $destination + [
-            'username' => 'logs', 'url' => "http://$address/loki/api/v1/push",
-            'files' => ['20000000-0000-4000-8000-000000000002' => ['path' => $file, 'labels' => ['job' => 'lab']]],
-        ],
-    ];
+    $local = acceptanceSettings($run, $address, $file);
     $fleet = $local;
     $fleet['general']['mode'] = 'fleet';
     $fleet['fleet'] = ['username' => 'fixture', 'id' => $run, 'url' => 'https://fleet.example.invalid',
