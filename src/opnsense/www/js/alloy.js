@@ -369,7 +369,7 @@ $(function () {
             payload.state_action = field('alloy-decision').val();
             if (!payload.state_action) throw new Error('Choose a state action before saving.');
         }
-        if (!save || (!plan && payload.alloy.general.enabled)) {
+        if (!save || !plan) {
             feedback('Validating the draft…');
             const result = await ajaxCall(settings + 'validate', payload);
             if (result.preview !== undefined) field('alloy-document').text(result.preview);

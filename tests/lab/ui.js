@@ -57,8 +57,16 @@
         if (route === 'settings/blocks') return {result: 'ok', blocks, exposed: saved.exposed};
         if (route === 'settings/preview') return {result: 'ok', preview: '<b>example</b>'};
         if (route === 'settings/validate') {
-            check(body.acknowledge_fleet === true, 'Fleet confirmation missing');
+            if (general.enabled && general.mode === 'fleet') {
+                check(body.acknowledge_fleet === true, 'Fleet confirmation missing');
+            }
             return {result: 'ok', state_plan: 'synthetic', state_actions: ['fresh'], blocks};
+        }
+        if (route === 'settings/set' && !general.enabled) {
+            check(general.mode === 'local' && body.state_plan === 'synthetic'
+                && body.state_action === 'fresh', 'Disabled save bypassed the state decision');
+            saved = {...saved, revision: '22222222-2222-4222-8222-222222222222', alloy: copy(body.alloy)};
+            return {result: 'saved', revision: saved.revision};
         }
         check(route === 'settings/set' && body.state_plan === 'synthetic' && body.state_action === 'fresh'
             && body.acknowledge_fleet === true && fleet.token === 'SYNTHETIC', 'State decision or secret omitted');
@@ -135,6 +143,8 @@
             await wait(() => element('alloy-operation').textContent === action + ': succeeded', 'Status polling failed');
         }
         check(requests.some(r => r.route === 'service/moveStorage' && r.body.target === '/var/db/fixture'), 'Storage target');
+        // The last job completed. Subsequent page loads request service status without a job ID.
+        job = null;
         await click(query('[data-clear="fleet.token"]'));
         edit(element('general.mode'), 'local');
         check(element('fleet.id').matches(':disabled') && !element('metrics.enabled').matches(':disabled'), 'Local isolation');
@@ -149,9 +159,17 @@
         check(draft.clear.join() === 'fleet.token' && Object.values(draft.alloy.arguments)[0].value === true
             && Object.keys(draft.alloy.logs.files)[0].length === 36, 'Secret clear or typed UUID row');
         check(element('alloy-document').textContent === '<b>example</b>' && !query('#alloy-document b'), 'Unsafe preview');
+        await click(element('general.enabled'));
+        await click(element('alloy-save'));
+        check(!element('alloy-plan').hidden && last().route === 'settings/validate'
+            && !last().body.alloy.general.enabled, 'Disabled mode switch did not request a state decision');
+        edit(element('alloy-decision'), 'fresh');
+        await click(element('alloy-save'));
+        check(!element('general.enabled').checked && element('alloy-saved').textContent === saved.revision
+            && saved.revision.startsWith('2222'), 'Disabled settings not saved');
         if (failure) throw failure;
         proof.dataset.result = 'passed';
-        proof.textContent = 'Passed: fresh settings, trust, state, secrets, saved actions, local blocks, typed rows and preview';
+        proof.textContent = 'Passed: fresh settings, trust, state, secrets, saved actions, local blocks, typed rows, preview and disabled changes';
     }
 
     $(function () { exercise().catch(fail); });
