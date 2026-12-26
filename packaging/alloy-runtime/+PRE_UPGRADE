@@ -1,0 +1,22 @@
+set -eu
+if [ "${PKG_UPGRADE:-}" != true ]; then
+    for file in /usr/local/bin/alloy /usr/local/etc/rc.d/alloy; do
+        if [ -e "$file" ] || [ -L "$file" ]; then
+            echo "Reserve the existing Alloy installation before installing the runtime" >&2
+            exit 1
+        fi
+    done
+    if pgrep -x alloy >/dev/null; then
+        echo "An unmanaged Alloy process is running" >&2
+        exit 1
+    fi
+    exit 0
+fi
+control=/usr/local/opnsense/scripts/OPNsense/Alloy/control.php
+if [ -f "$control" ]; then
+    exec /usr/local/bin/php "$control" pre-upgrade
+fi
+if [ -e /usr/local/opnsense/version/alloy ] || [ -e /var/db/alloy-plugin/private/maintenance.json ]; then
+    echo "Missing Alloy package coordinator" >&2
+    exit 1
+fi

@@ -1,0 +1,12 @@
+{
+    "name": "alloy-runtime",
+    "origin": "sysutils/alloy-runtime",
+    "comment": "Grafana Alloy for FreeBSD amd64",
+    "maintainer": "rknightion@users.noreply.github.com",
+    "www": "https://github.com/grafana/alloy",
+    "prefix": "/usr/local",
+    "categories": ["sysutils"],
+    "licenselogic": "single",
+    "licenses": ["Apache-2.0"],
+    "conflicts": ["alloy", "grafana-alloy"]
+}
