@@ -8,6 +8,8 @@ reader: operator
 
 The migration tool can import two specific Fleet layouts and a copy of their stopped queues. Check your layout before installing either package. If you already use the plugin, follow the [upgrade guide](upgrade.md).
 
+Run `php tools/migrate.php --help` from the release source or `php migrate.php -h` in the staged directory to see the arguments. Help works before installation and without root access. An unknown action or wrong argument count prints usage and exits before opening the release.
+
 ## Recognised input
 
 The importer expects a single collector running as root and the following unmanaged, root-owned files. It checks the entire launcher and bootstrap against [the supported layouts](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/tests/migration/legacy.php). Extra components or a different startup command require a separate migration plan.
@@ -125,6 +127,8 @@ php migrate.php commit OPERATION_ID
 Expect `owner` to be `plugin`. Leave legacy autostart disabled. For future [upgrades](upgrade.md), [configure the signed feed](distribution.md#verify-and-install-the-trust-files) if needed. Only resume automation that uses the plugin. Keep the original files, staged directory, queue and journal for your rollback window. Changing the imported revision or packages can prevent automatic rollback.
 
 ## Interruption and rollback
+
+If staging fails, check the packages and choose a fresh directory. A failed preflight is read-only. Correct the reported problem and repeat preflight. If handover refuses to start and there is no journal, verify the staged release and obtain fresh preflight digests. None of these steps calls for recovery.
 
 Wait for package operations to exit. Use the original staged directory. For `concurrent_handover`, check for an active migration and use `fstat release.json` to identify lock holders. Leave the receipt and journal intact. If you lost the response to an intended commit, repeat `commit` with the same operation ID to finish recording the transfer.
 
