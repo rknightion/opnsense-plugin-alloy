@@ -29,9 +29,11 @@ function chown(string $path, string $user): bool
     return is_dir($path) && $user === 'alloy';
 }
 
-function proc_open(array $args, array $descriptors, &$pipes)
+function proc_open(array $args, array $descriptors, &$pipes, string $cwd, array $environment)
 {
-    return \proc_open(['/usr/bin/true'], $descriptors, $pipes);
+    Candidates::check($environment['ALLOY_STATE'] === Candidates::$target && $args[3] === '-m');
+    Candidates::$checked[] = $args[4];
+    return \proc_open([$args[4] === Candidates::$denied ? '/usr/bin/false' : '/usr/bin/true'], $descriptors, $pipes);
 }
 
 final class Candidates
@@ -41,6 +43,8 @@ final class Candidates
     public const SCRIPTS = ALLOCATION_DIR;
     public static string $interrupt = '';
     public static string $target;
+    public static array $checked = [];
+    public static string $denied = '';
 
     public static function check(bool $condition): void
     {
@@ -123,6 +127,10 @@ try {
         } catch (Interrupted) {
             Candidates::$interrupt = '';
         }
+        $asRoot = $snapshot;
+        $asRoot['alloy']['general']['user'] = 'root';
+        refuse(fn() => $method->invoke(null, $asRoot, true));
+        refuse(fn() => $method->invoke(null, $asRoot, false));
         if ($case === 'collision') {
             file_put_contents($target, 'unrelated');
             refuse($allocate);
@@ -143,9 +151,30 @@ try {
             }
             $method->invoke(null, $snapshot, false);
             Candidates::check(is_dir($target) && scandir($target) === ['.', '..']);
+            $marker = ALLOCATION_DIR . "/state-$uuid.json";
+            $original = file_get_contents($marker);
+            mkdir("$target/wal", 0700);
+            file_put_contents("$target/wal/segment", 'prior samples');
+            Candidates::$checked = [];
+            try {
+                $method->invoke(null, $asRoot, true);
+            } catch (Refused $error) {
+                throw new LogicException('Accessible populated state refused on account change', 0, $error);
+            }
+            $method->invoke(null, $asRoot, false); // manual start
+            $method->invoke(null, $snapshot, false); // prior generation recovery
+            Candidates::$denied = 'alloy';
+            refuse(fn() => $method->invoke(null, $snapshot, true));
+            Candidates::$denied = '';
+            $other = $asRoot;
+            $other['alloy']['fleet']['username'] = 'another-tenant';
+            refuse(fn() => $method->invoke(null, $other, true));
+            Candidates::check(Candidates::$checked === ['root', 'root', 'alloy', 'alloy']);
+            Candidates::check(file_get_contents($marker) === $original && file_get_contents("$target/wal/segment") === 'prior samples');
         }
     }
     echo "Interrupted allocations resumed. Unrelated paths, replacements and populated queues refused\n";
+    echo "Account changes checked access on Apply, restart and recovery without rewriting existing state\n";
 } finally {
     cleanup(ALLOCATION_DIR);
 }
