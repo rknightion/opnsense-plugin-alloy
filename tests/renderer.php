@@ -1,0 +1,173 @@
+<?php
+
+// SPDX-License-Identifier: BSD-2-Clause
+
+declare(strict_types=1);
+
+use OPNsense\Alloy\Catalogue;
+use OPNsense\Alloy\Renderer;
+
+require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Renderer.php';
+
+function expectRender(bool $condition, string $reason): void
+{
+    if (!$condition) {
+        throw new RuntimeException($reason);
+    }
+}
+
+function rejected(array $model, string $category): void
+{
+    try {
+        Renderer::render($model);
+    } catch (InvalidArgumentException $error) {
+        expectRender($error->getMessage() === $category, 'Unexpected error for ' . $category);
+        return;
+    }
+    throw new RuntimeException('Missing rejection for ' . $category);
+}
+
+function commandOutput(array $argv, array $env = [], int $expected = 0): string
+{
+    $process = proc_open($argv, [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, null, $env + getenv());
+    $text = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    expectRender(proc_close($process) === $expected, $text);
+    return $text;
+}
+
+function validateDocument(string $binary, array $rendered, bool $duplicate = false): void
+{
+    $file = tempnam(sys_get_temp_dir(), 'alloy-render-');
+    try {
+        file_put_contents($file, $rendered['config']);
+        $output = commandOutput([$binary, 'validate', $file], $rendered['environment'], $duplicate ? 1 : 0);
+        if ($duplicate) {
+            expectRender(str_contains($output, 'may only be provided once'), 'Duplicate attribute diagnostic');
+        }
+    } finally {
+        unlink($file);
+    }
+}
+
+function fixture(string $name): array
+{
+    return json_decode(file_get_contents(__DIR__ . "/fixtures/$name.json"), true, flags: JSON_THROW_ON_ERROR);
+}
+
+function withMarkers(array $model): array
+{
+    $keys = Renderer::render($model)['blocks'];
+    foreach ($keys as $i => $key) {
+        $model['customisations'][sprintf('99999999-0000-4000-8000-%012d', $i)] = [
+            'target' => $key, 'order' => 50, 'text' => "// inserted <$key>",
+        ];
+    }
+    $r = Renderer::render($model);
+    foreach ($keys as $key) {
+        expectRender(substr_count($r['config'], "// inserted <$key>") === 1, "Insertion into $key");
+        expectRender(str_contains($r['preview'], "omitted ($key)"), "Missing preview key $key");
+    }
+    expectRender(!str_contains($r['preview'], 'inserted <'), 'Custom body disclosed');
+    return $r;
+}
+
+$fleet = fixture('fleet');
+$fleet['general']['http_password'] = implode('_', ['HTTP', 'CANARY']);
+$local = fixture('local');
+$uuid = '20000000-0000-4000-8000-000000000001';
+$target = '30000000-0000-4000-8000-000000000001';
+$both = array_replace_recursive($local, $fleet);
+$both['general']['mode'] = 'fleet';
+$both['general']['tracing_enabled'] = false;
+$r = Renderer::render($both);
+expectRender(str_contains($r['config'], 'remotecfg {') && !preg_match('/prometheus|loki|tracing/', $r['config']), 'Fleet isolation');
+expectRender($r['environment']['GCLOUD_RW_API_KEY'] === 'WRITE_CANARY'
+    && $r['environment']['GCLOUD_FM_TOKEN'] === 'ENROL_CANARY'
+    && !isset($r['environment']['EXAMPLE']) && !isset($r['environment']['ALLOY_METRICS_TOKEN']), 'Credential scope');
+expectRender(!preg_match('/(WRITE|ENROL|HTTP|LOCAL)_CANARY/', $r['config'])
+    && !str_contains($r['preview'], 'CANARY'), 'Managed secret or custom text disclosed');
+$shared = $fleet;
+unset($shared['fleet']['write_token']);
+expectRender(!isset(Renderer::render($shared)['environment']['GCLOUD_RW_API_KEY']), 'Implicit reuse of Fleet credential');
+$shared['fleet']['share_token'] = true;
+expectRender(Renderer::render($shared)['environment']['GCLOUD_RW_API_KEY'] === 'ENROL_CANARY', 'Explicit sharing');
+
+foreach (['} logging {' => 'escape', '/*' => 'comment', '"abc' => 'string', 'nested {' => 'braces',
+    'tls_config { insecure_skip_verify = true }' => 'tls'] as $text => $category) {
+    $bad = $fleet;
+    $bad['customisations'][$uuid]['text'] = $text;
+    rejected($bad, "fragment.$category");
+}
+rejected(array_replace_recursive($fleet, ['fleet' => ['poll' => '9999ms']]), 'fleet.poll');
+rejected(array_replace_recursive($local, ['customisations' => [$uuid => [
+    'target' => 'local.additional', 'text' => 'prometheus.exporter.self "opnsense_host" {}',
+]]]), 'fragment.reserved');
+rejected(array_replace_recursive($fleet, ['fleet' => ['attributes' => ['collector.os' => 'override']]]), 'fleet.attributes');
+rejected(array_replace_recursive($fleet, ['environment' => [$uuid => ['name' => 'LD_PRELOAD', 'scope' => 'shared']]]), 'environment.name');
+rejected(array_replace_recursive($fleet, ['arguments' => [$uuid => ['flag' => 'storage.path', 'value' => '/tmp']]]), 'arguments.duplicate');
+$advanced = $fleet;
+$advanced['arguments'][$uuid] = ['flag' => 'server.http.enable-graphql', 'value' => true];
+rejected($advanced, 'arguments.stability');
+$advanced['general']['stability'] = 'experimental';
+$advanced['arguments'][$target] = ['flag' => 'cluster.advertise-interfaces', 'value' => ['em0', 'em1']];
+$args = Renderer::render($advanced)['arguments'];
+expectRender(in_array('--cluster.advertise-interfaces=em0,em1', $args, true)
+    && in_array('--server.http.enable-graphql=true', $args, true), 'Typed argument vector');
+$advanced['arguments'][$uuid]['value'] = 'true';
+rejected($advanced, 'arguments.flag_or_value');
+
+$both['general']['mode'] = 'local';
+$localResult = Renderer::render($both);
+$config = $localResult['config'];
+expectRender(!str_contains($config, 'remotecfg') && !str_contains($config, 'CANARY')
+    && !isset($localResult['environment']['GCLOUD_FM_TOKEN'])
+    && $localResult['environment']['EXAMPLE'] === 'LOCAL_CANARY', 'Local isolation');
+expectRender(str_contains($config, 'targets = discovery.relabel.opnsense_host.output')
+    && str_contains($config, 'forward_to = [prometheus.relabel.opnsense_host.receiver]')
+    && str_contains($config, 'forward_to = [prometheus.remote_write.opnsense_metrics.receiver]')
+    && preg_match('/discovery.relabel "opnsense_host".*role.*prometheus.scrape "opnsense_host".*prometheus.relabel "opnsense_host".*labeldrop/s', $config),
+    'Discovery, target relabel, scrape and sample relabel');
+expectRender(substr_count($config, 'example-firewall') === 2
+    && str_contains($config, 'targets = local.file_match.opnsense_')
+    && str_contains($config, 'forward_to = [loki.process.opnsense_')
+    && str_contains($config, 'forward_to = [loki.write.opnsense_logs.receiver]'), 'Identity or log route');
+$both['metrics']['targets'][$uuid] = ['address' => 'localhost:9999'];
+$before = Renderer::render($both);
+$both['metrics']['targets'] = array_reverse($both['metrics']['targets'], true);
+expectRender($before === Renderer::render($both), 'Reordering affected output');
+$both['metrics']['targets'][$uuid]['address'] = 'localhost:8888';
+expectRender(str_replace('localhost:9999', 'localhost:8888', $before['config']) === Renderer::render($both)['config'], 'Target identity changed');
+$both['customisations'][$uuid] = ['target' => "metrics.targets.$target.scrape", 'text' => '// edit'];
+unset($both['metrics']['targets'][$target]);
+$both['general']['mode'] = 'fleet';
+rejected($both, 'customisations.dangling');
+
+$fleet['general'] += ['cert_ref' => 'example', 'ca_ref' => 'example-ca'];
+$fleet['fleet']['ca_ref'] = 'example-ca';
+$local['general']['tracing_outputs'] = ['otelcol.exporter.otlp.example.input'];
+$local['customisations'][$uuid] = ['target' => 'local.additional', 'order' => 2,
+    'text' => 'otelcol.exporter.otlp "example" { client { endpoint = "localhost:4317" } }'];
+$fleetMarked = withMarkers($fleet);
+$localMarked = withMarkers($local);
+expectRender(str_contains($localMarked['config'], 'write_to = [otelcol.exporter.otlp.example.input]'), 'Tracing destination');
+expectRender(str_contains($fleetMarked['config'], 'RequireAndVerifyClientCert')
+    && str_contains($fleetMarked['config'], 'ca_file = "fleet-ca.crt"'), 'Certificate references');
+
+$binary = getenv('ALLOY_BIN');
+if ($binary) {
+    $help = commandOutput([$binary, 'run', '--help']);
+    preg_match_all('/^ +(?:-h, )?--([\w.-]+)/m', $help, $matches);
+    $managed = array_map(fn($arg) => explode('=', substr($arg, 2), 2)[0], $r['arguments']);
+    $classified = array_merge($managed, array_keys(Catalogue::flags()), Catalogue::EXCLUDED_FLAGS);
+    expectRender(!array_diff($matches[1], $classified) && !array_diff($classified, $matches[1]), 'Alloy option inventory drift');
+    foreach ([$r, $localResult, $fleetMarked, $localMarked] as $rendered) {
+        validateDocument($binary, $rendered);
+    }
+    $fleet['customisations'][$uuid]['text'] = 'id = "duplicate"';
+    validateDocument($binary, Renderer::render($fleet), true);
+    echo "Alloy CLI inventory, documents and duplicate rejection passed\n";
+} else {
+    echo "ALLOY_BIN unset, external Alloy checks not run\n";
+}
+echo "Renderer checks passed\n";

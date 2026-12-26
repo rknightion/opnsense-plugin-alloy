@@ -1,6 +1,6 @@
 # Testing the plugin
 
-Run `just check` with PHP and just. The foundation checks cover task formatting, configuration syntax and the machine-readable task list. Pull requests also run workflow linting, secret scanning and metadata checks on GitHub-hosted runners.
+Run `just check` with PHP 8.5 and just. The tests exercise Fleet suppression, local pipelines, credential handling, the trust acknowledgement and block additions. The FreeBSD guest checks the CLI inventory and both renderers against the installed release. The foundation checks cover task formatting, configuration syntax and the machine-readable task list. Pull requests also run workflow linting, secret scanning and metadata checks on GitHub-hosted runners.
 
 ## Native qualification
 

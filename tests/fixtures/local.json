@@ -1,0 +1,33 @@
+{
+    "general": {"enabled": true, "mode": "local", "tracing_enabled": true, "live_debugging": true},
+    "metrics": {
+        "enabled": true,
+        "url": "https://metrics.example.invalid/api/prom/push",
+        "username": "metrics",
+        "token": "METRICS_CANARY",
+        "host": true,
+        "self": true,
+        "collectors": ["cpu", "textfile"],
+        "textfile_dir": "/tmp",
+        "labels": {"site": "Example", "instance": "example-firewall"},
+        "targets": {
+            "30000000-0000-4000-8000-000000000001": {"address": "localhost:9090", "interval": "30s", "labels": {"job": "custom"}}
+        }
+    },
+    "logs": {
+        "enabled": true,
+        "url": "https://logs.example.invalid/loki/api/v1/push",
+        "username": "logs",
+        "token": "LOGS_CANARY",
+        "labels": {"site": "Example"},
+        "files": {
+            "40000000-0000-4000-8000-000000000001": {"path": "/var/log/system/*.log", "labels": {"job": "system"}}
+        }
+    },
+    "customisations": {
+        "50000000-0000-4000-8000-000000000001": {"target": "metrics.host.target_relabel", "order": 2, "text": "rule {\n target_label = \"role\"\n replacement = \"firewall\"\n}"},
+        "50000000-0000-4000-8000-000000000002": {"target": "metrics.host.relabel", "order": 1, "text": "rule {\n action = \"labeldrop\"\n regex = \"unwanted\"\n}"},
+        "50000000-0000-4000-8000-000000000003": {"target": "logs.files.40000000-0000-4000-8000-000000000001.process", "order": 3, "text": "stage.static_labels { values = { \"type\" = \"system\" } }"},
+        "50000000-0000-4000-8000-000000000004": {"target": "local.additional", "order": 1, "text": "prometheus.exporter.self \"extra\" {}"}
+    }
+}

@@ -127,6 +127,8 @@ try {
     expect(hash_file('sha256', $binary) === $release['binary_sha256'], 'Installed executable digest mismatch');
     expect(str_contains(run([$binary, '--version']), $release['version']), 'Wrong executable version');
     run(['pgrep', '-x', 'alloy'], 1);
+    putenv("ALLOY_BIN=$binary");
+    echo run([PHP_BINARY, 'tests/renderer.php']), "\n";
     exercise($binary);
     foreach ([$upgrade => $next, $version => $archive] as $target => $file) {
         // A local file plus -U keeps recovery independent of the configured repositories.
