@@ -391,6 +391,8 @@
         await expiry();
         edit(element('alloy-decision'), 'fresh');
         await click(element('alloy-save'));
+        check(settingsRequests().at(-1).route === 'settings/get', 'Fleet reload sent the draft again');
+        await click(query('[data-blocks=""]'));
         check(element('fleet.token').type === 'password' && element('fleet.token').value === ''
             && !('token' in last().body.alloy.fleet) && !job, 'Save applied the service or retained the typed token');
 
