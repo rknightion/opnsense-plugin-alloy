@@ -1,9 +1,10 @@
 # Grafana Alloy for OPNsense
 
+Install the `os-alloy` plugin to configure and run Grafana Alloy from the
+OPNsense web interface. You can manage pipelines with Grafana Cloud Fleet
+Management or configure local pipelines to send metrics via Prometheus remote
+write and logs to Loki.
 This independent plugin supports OPNsense 26.7 on FreeBSD 15 amd64 with PHP 8.5.
-It manages Grafana Alloy through pkg, the OPNsense settings page and its API.
-Fleet Management owns the pipelines in Fleet mode. Local mode provides guided
-Prometheus and Loki settings with per-block customisation.
 
 Start with the [operator guides on m7kni.io](https://m7kni.io/opnsense-plugin-alloy/).
 Follow the [installation guide](docs/distribution.md#install-from-github-pages)
