@@ -153,10 +153,28 @@ function expectSubmission(callable $operation, string $reason): void
     try {
         $operation();
     } catch (DomainException | InvalidArgumentException $e) {
+        if ($e->getMessage() === "invalid_configuration" && $reason !== "invalid_configuration") {
+            throw new LogicException("Expected $reason, received invalid_configuration");
+        }
         Candidates::check($e->getMessage() === $reason);
         return;
     }
     throw new LogicException("Expected $reason");
+}
+
+function checkSavedBlocks(string $target): void
+{
+    $before = Config::snapshot();
+    $read = Config::read();
+    $review = Config::submit('blocks', ['expected_revision' => $read['revision'], 'alloy' => []]);
+    if (($read['blocks'] ?? null) !== $review['blocks'] || !in_array($target, $read['blocks'], true)) {
+        throw new LogicException("Saved blocks differ from draft review for $target");
+    }
+    Candidates::check(!isset($read['preview']) && !isset($read['config']) && $before === Config::snapshot());
+    $json = json_encode($read, JSON_THROW_ON_ERROR);
+    foreach (['METRICS_CANARY', 'LOGS_CANARY', 'ENROL_CANARY', 'WRITE_CANARY', 'LOCAL_CANARY'] as $secret) {
+        Candidates::check(!str_contains($json, $secret));
+    }
 }
 
 function countWork(string $name, int $validations, int $hashes): void
@@ -227,6 +245,7 @@ try {
     }
     $saved = Config::submit('set', $initial);
     Candidates::check($saved['result'] === 'saved' && $core->saves === 1);
+    checkSavedBlocks('metrics.host.relabel');
     countWork('Explicit validate then set', 2, 2);
 
     $opt = ['plan_if_required' => true];
@@ -278,11 +297,34 @@ try {
         Candidates::check(openssl_x509_export($cert, $pem));
         $certificates[$serial] = base64_encode($pem);
     }
-    $ca = (object)['refid' => 'fleet-ca', 'crt' => $certificates[1]];
+    $ca = (object)['refid' => 'fleet-ca', 'descr' => 'Fleet CA', 'crt' => $certificates[1]];
     $core->object()->ca = [$ca];
     $fleet = json_decode(file_get_contents(__DIR__ . '/fixtures/fleet.json'), true, flags: JSON_THROW_ON_ERROR);
     $fleet['general']['mode'] = 'fleet';
     $fleet['fleet']['ca_ref'] = $ca->refid;
+    // Trigger each failure during staging, after the draft has passed renderer checks.
+    Candidates::check(openssl_pkey_export($key, $private));
+    $server = (object)['refid' => 'server', 'crt' => $certificates[1], 'prv' => base64_encode($private), 'descr' => 'Server'];
+    $core->object()->cert = [$server];
+    $tls = ['cert_ref' => 'server', 'ca_ref' => 'fleet-ca', 'probe_cert_ref' => 'fleet-ca'];
+    foreach ([
+        'certificate' => ['cert_ref' => 'missing'],
+        'general.cert_ref' => ['cert_ref' => 'fleet-ca'],
+        'general.ca_ref' => ['ca_ref' => 'server'] + $tls,
+        'general.probe_cert_ref' => $tls,
+    ] as $reason => $fields) {
+        $request = ['expected_revision' => $saved['revision'], 'alloy' => ['general' => $fields]];
+        expectSubmission(fn() => Config::submit('validate', $request), $reason);
+    }
+    $check = new \ReflectionMethod(Candidates::class, 'checkValidation');
+    foreach (['general.cert_ref:private', 'general.http_password', 'certificate.extra'] as $unexpected) {
+        try {
+            $check->invoke(null, $unexpected, []);
+            throw new LogicException('Unexpected certificate reply accepted');
+        } catch (\RuntimeException $error) {
+            Candidates::check($error->getMessage() === 'alloy_backend');
+        }
+    }
     $enrol = ['expected_revision' => $saved['revision'], 'alloy' => $fleet];
     expectSubmission(fn() => Config::submit('set', $enrol + $opt), 'fleet.acknowledgement_required');
     Backend::$after = fn() => $ca->crt = $certificates[2];
@@ -315,6 +357,12 @@ try {
 
     $disabled = ['expected_revision' => $saved['revision'], 'alloy' => ['general' => ['enabled' => false]]];
     Candidates::check(Config::submit('set', $disabled + $opt)['result'] === 'saved');
+    // An incomplete Fleet draft must still open without full validation.
+    $fleet['general']['enabled'] = false;
+    $fleet['fleet']['token'] = '';
+    $draft = ['expected_revision' => Config::snapshot()['revision'], 'alloy' => $fleet];
+    Candidates::check(Config::submit('set', $draft + $opt)['result'] === 'saved');
+    checkSavedBlocks('fleet.remotecfg');
     countWork('Disabled save', 0, 0);
 } finally {
     $items = new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS);
