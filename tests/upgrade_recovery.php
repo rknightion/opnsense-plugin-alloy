@@ -23,6 +23,7 @@ function fixtureHelper(string $root): void
     ]) . "\nfunction fixtureOwner(string \$file): int { return fileowner(\$file) - posix_geteuid(); }\n");
     file_put_contents("$root/pgrep", <<<'SH'
 #!/bin/sh
+if [ -f failed-pgrep ]; then exit 2; fi
 case "$2" in
     'pkg|pkg-static') test -e busy-pkg ;;
     'alloy') test -e busy-alloy ;;
@@ -85,17 +86,24 @@ function fixtureInstalled(array $versions): void
     }
 }
 
-function helper(array $args, ?string $error = null): string
+function runRecoveryCli(array $command): array
 {
-    $proc = proc_open([PHP_BINARY, 'recover.php', ...$args], [STDIN, ['pipe', 'w'], ['pipe', 'w']], $pipes);
-    $out = stream_get_contents($pipes[1]);
-    $err = stream_get_contents($pipes[2]);
+    $proc = proc_open($command, [STDIN, ['pipe', 'w'], ['pipe', 'w']], $pipes);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
     fclose($pipes[1]);
     fclose($pipes[2]);
     $exit = proc_close($proc);
-    requireRecovery($error === null ? $exit === 0 : $exit === 1 && str_contains($err, $error),
-        $args[0] . ' unexpected result: ' . $err);
-    return $out;
+    return compact('stdout', 'stderr', 'exit');
+}
+
+function helper(array $args, ?string $error = null): string
+{
+    $result = runRecoveryCli([PHP_BINARY, 'recover.php', ...$args]);
+    requireRecovery($error === null ? $result['exit'] === 0
+        : $result['exit'] === 1 && str_contains($result['stderr'], $error),
+        $args[0] . ' unexpected result: ' . $result['stderr']);
+    return $result['stdout'];
 }
 
 function verifyReceipt(array $versions): array
@@ -123,6 +131,14 @@ try {
     $old = ['alloy-runtime' => '1.23.0', 'os-alloy' => '1.0.0'];
     $next = ['alloy-runtime' => '1.23.0_1', 'os-alloy' => '1.0.0_1'];
     fixtureInstalled($old);
+    $help = runRecoveryCli([PHP_BINARY, __DIR__ . '/../tools/recover.php', '--help']);
+    requireRecovery($help['exit'] === 0 && $help['stderr'] === '' && str_contains($help['stdout'], 'retain DIR')
+        && str_contains($help['stdout'], 'restore ID'), 'Recovery help unavailable');
+    requireRecovery(helper(['retain'], 'Retain needs an existing package directory') === '', 'Missing retain argument wrote to stdout');
+    requireRecovery(helper(['retain', 'missing'], 'Retain needs an existing package directory') === '', 'Missing retain directory wrote to stdout');
+    touch('failed-pgrep');
+    helper(['retain-current'], 'Cannot check whether pkg or pkg-static is running');
+    unlink('failed-pgrep');
     file_put_contents('probe-locks', PHP_BINARY);
     touch('start-upgrade');
     helper(['retain-current'], 'Maintenance is already active');
@@ -144,6 +160,8 @@ try {
         execute(['/usr/bin/tar', '-cf', "target/$name-{$next[$name]}.pkg", '+MANIFEST']);
     }
     $plan = json_decode(helper(['plan', 'target']), true, flags: JSON_THROW_ON_ERROR);
+    requireRecovery($plan === json_decode(file_get_contents('private/upgrade-plan.json'), true, flags: JSON_THROW_ON_ERROR),
+        'Plan stdout differs from the saved plan');
     $id = $plan['id'];
     helper(['cleanup-plans', $id], 'Plan is still pending');
     helper(['cancel-plan', $id]);
@@ -155,9 +173,13 @@ try {
     $wrong = str_repeat('b', 32);
     mkdir("private/recovery/$wrong", 0700);
     helper(['abort-backup', $wrong], 'Wrong maintenance operation');
-    foreach (['pkg', 'alloy', 'daemon'] as $process) {
+    foreach ([
+        'pkg' => 'pkg or pkg-static is running',
+        'alloy' => 'Alloy is running',
+        'daemon' => 'The Alloy daemon supervisor is running',
+    ] as $process => $error) {
         touch("busy-$process");
-        helper(['abort-backup', $failed['id']], 'pgrep failed');
+        helper(['abort-backup', $failed['id']], $error);
         unlink("busy-$process");
     }
     $lock = fopen('private/service.lock', 'c');

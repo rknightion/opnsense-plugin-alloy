@@ -43,6 +43,17 @@ there is no upgrade to plan.
 The pre-upgrade hook needs a verified rollback pair **before** `pkg` starts.
 Use the procedure for your installed plugin version while `pkg` is idle.
 
+From revision 5, run `php /usr/local/opnsense/scripts/OPNsense/Alloy/recover.php --help`
+to list the recovery commands. Help works without root access. The `retain`
+command needs an existing directory with the matching archives. Use
+`retain-current` to retain the installed pair.
+
+If the tool names `pkg` or `pkg-static`, wait for that transaction to finish.
+If it names Alloy or its supervisor during recovery, check that both have
+stopped before retrying. A process check failure means the tool could
+not confirm the stopped state. Resolve the reported error first. Keep
+diagnostics on stderr separate from the JSON that `plan` writes to stdout.
+
 ### Version 1.0.0_2 or later
 
 Installation and successful upgrades retain the pair automatically. Run this

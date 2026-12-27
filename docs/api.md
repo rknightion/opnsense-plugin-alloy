@@ -97,6 +97,8 @@ Missing numbers and unknown synchronisation are `null`. Writer counters aggregat
 
 ### Submit a service job
 
+Start, stop and restart use the controller paths below. The plugin registers three internal configd actions, `validate`, `enqueue` and `status`. Use the HTTP API for service operations.
+
 POST to one path below. Supply the current saved `expected_revision` and a fresh lower-case UUID as `request_id`. Only Move storage accepts a `target`.
 
 | Path | Action |
