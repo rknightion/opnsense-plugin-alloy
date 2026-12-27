@@ -40,6 +40,7 @@ Check for current data at every receiver before declaring recovery. Avoid changi
 | Symptom | What to check |
 | --- | --- |
 | The form focuses a field or fragment | Correct that entry first. For a [customisation](customisations.md), check its target block, braces, order and any deleted source. Then validate again. |
+| A certificate error does not identify a field | Check that the selected certificates and authorities still exist and contain valid certificates. Check that selected certificates have their matching private keys. Validate again. |
 | Alloy skipped validation | The draft is disabled. Enable it and choose **Validate** to check the rendered configuration before saving. |
 | No files matched | Check the highlighted row for a typo or a file that has yet to be created. Check the pattern again after log rotation. |
 | A source is unreadable | Check the highlighted row. The service account needs access to every parent directory and read access to every matching file. Narrow a glob that includes directories or restricted files. |
