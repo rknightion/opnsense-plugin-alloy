@@ -8,6 +8,7 @@
         <id>metrics.url</id>
         <label>Prometheus remote write URL</label>
         <type>text</type>
+        <help>Enter the full HTTP or HTTPS Prometheus remote write URL without embedded credentials.</help>
     </field>
     <field>
         <id>metrics.username</id>
@@ -41,6 +42,7 @@
         <id>metrics.interval</id>
         <label>Scrape interval</label>
         <type>text</type>
+        <help>Use a positive duration such as 30s or 1m. Targets with a blank interval inherit this value.</help>
     </field>
     <field>
         <id>metrics.collectors</id>
@@ -53,5 +55,6 @@
         <id>metrics.textfile_dir</id>
         <label>Textfile directory</label>
         <type>text</type>
+        <help>Use an absolute directory without wildcards or .. segments, or leave blank.</help>
     </field>
 </form>
