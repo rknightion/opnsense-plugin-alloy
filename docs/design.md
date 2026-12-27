@@ -8,7 +8,7 @@ description: How the plugin manages the Alloy process, separates Fleet and local
 # Plugin design and recovery model
 
 Author: Rob Knight, with Codex. Date: 26 December 2026.
-Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for lifecycle recovery, validation, package retention and native class loading. Live package qualification is recorded separately.
+Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for lifecycle recovery, validation, package retention, native class loading and interface translations. Live package qualification is recorded separately.
 
 The publication job attests the exact public downloads after native catalogue checks. The [publication guide](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md) describes the scope of that evidence and the [migration guide](migration.md#verify-the-downloads) checks it before extraction.
 
@@ -141,6 +141,13 @@ For a new OPNsense major release, qualify a separate track before upgrade. ABI a
 Official catalogue compatibility requires BSD-2-Clause original plugin code, a service available in FreeBSD ports, normal MVC integration, package metadata/dependencies, no embedded binary, a small initial submission, named AI-tool disclosure and an ongoing maintainer commitment. An upstream issue/discussion is required before submission and remains separately authorised. Self-hosted packages are Tier 4; metadata cannot claim Tier 3 admission. Sources O11–O12.
 
 ## Configuration model and UI
+
+OPNsense translates visible text. The settings view supplies escaped messages
+to the editor through an authorised Volt partial. Service results use the
+same labels as their buttons. Status and the dashboard share a formatter and
+receive their translations from Volt and widget metadata respectively.
+Keep machine values stable across languages. Display translated output as
+text, including messages that contain values from the draft.
 
 One settings read supplies both the editable model and the saved render's block names. The editor requests a fresh block list for draft changes. The validator carries a fixed set of certificate error codes back to the settings controller so it can focus the relevant field without returning certificate contents or validator output.
 

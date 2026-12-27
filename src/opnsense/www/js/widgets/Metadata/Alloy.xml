@@ -14,6 +14,32 @@
             <fleet>Last Fleet load</fleet>
             <delivery>Delivery counters</delivery>
             <revisions>Configuration</revisions>
+            <unknown>Unknown</unknown>
+            <notApplicable>Not applicable</notApplicable>
+            <yes>Yes</yes>
+            <no>No</no>
+            <running>Running</running>
+            <stopped>Stopped</stopped>
+            <restartLoop>Restart loop</restartLoop>
+            <orphaned>Orphaned</orphaned>
+            <healthy>Healthy</healthy>
+            <unhealthy>Unhealthy</unhealthy>
+            <localMode>Local</localMode>
+            <fleetMode>Fleet</fleetMode>
+            <loaded>Loaded</loaded>
+            <failed>Failed</failed>
+            <activity>Activity recorded</activity>
+            <lossReported>Loss reported</lossReported>
+            <none>None</none>
+            <noActiveRevision>No active revision</noActiveRevision>
+            <revisionsMatch>Revisions match</revisionsMatch>
+            <pendingChanges>Saved changes pending</pendingChanges>
+            <offlineRestore>Offline package restore required</offlineRestore>
+            <maintenance>Package maintenance in progress</maintenance>
+            <interrupted>Interrupted operation needs attention</interrupted>
+            <restored>Restore detected</restored>
+            <rejected>Revision rejected</rejected>
+            <noRecovery>No recovery reported</noRecovery>
         </translations>
     </alloy>
 </metadata>

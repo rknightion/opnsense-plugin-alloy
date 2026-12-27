@@ -37,7 +37,7 @@ function exercise(id) {
             const revision = field('alloy-saved').textContent;
             if (!revision || !field('general.enabled').checked || field('general.mode').value !== 'local'
                 || field('general.stability').value !== 'generally-available' || field('general.live_debugging').checked
-                || !field('alloy-status').textContent.includes('stopped')) throw Error();
+                || !field('alloy-status').textContent.includes('Process: Stopped')) throw Error();
             $(field('general.stability')).val('public-preview').trigger('change');
             field('general.live_debugging').click();
             field('alloy-validate').click();

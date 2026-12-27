@@ -80,4 +80,19 @@ foreach (['metrics.targets', 'logs.files', 'environment', 'arguments', 'customis
     }
 }
 checkForm(isset($seen['advanced.target']) && !array_filter($defaults), 'Incomplete settings coverage');
+
+// Rare errors can use labels the browser's happy path never displays.
+$editor = file_get_contents("$app/../../www/js/alloy.js");
+$messages = file_get_contents("$app/views/OPNsense/Alloy/messages.volt");
+preg_match_all('/\bmessages\.([a-zA-Z0-9]+)/', $editor, $used);
+preg_match_all('/\bdata-([a-z0-9-]+)="{{ lang\._\(\x27[^\x27]+\x27\) }}"/', $messages, $defined);
+$keys = array_map(
+    fn($name) => preg_replace_callback('/-([a-z])/', fn($part) => strtoupper($part[1]), $name),
+    $defined[1]
+);
+checkForm($keys && count($keys) === count(array_unique($keys)), 'Missing or duplicate translated editor messages');
+foreach (array_diff($used[1], $keys) as $missing) {
+    throw new RuntimeException("Missing translated editor message $missing");
+}
+checkForm(!array_diff($keys, $used[1]), 'Unused translated editor message');
 echo "Native Alloy forms cover the settings model and UUID editors\n";

@@ -65,6 +65,21 @@ check: fmt-check lint test
 style-php core:
     phpcs --standard={{ quote(core / "ruleset.xml") }} src/etc/inc src/opnsense
 
+# Run the network-disabled editor exercise with the matching core's JavaScript.
+[group('check')]
+[positional-arguments]
+[script('bash')]
+check-editor core chrome="google-chrome":
+    set -euo pipefail
+    work=$(mktemp -d)
+    trap 'rm -r -- "$work"' EXIT
+    just lab-page "$1/src/opnsense" > "$work/editor.html"
+    timeout 90 "$2" --headless --disable-gpu --disable-background-networking --no-first-run \
+        --no-default-browser-check --user-data-dir="$work/profile" --virtual-time-budget=30000 \
+        --dump-dom "file://$work/editor.html" > "$work/result.html"
+    grep -oE '<output id="proof"[^<]*</output>' "$work/result.html"
+    grep -qF '<output id="proof" data-result="passed">' "$work/result.html"
+
 # Verify the upstream archive and unpacked executable offline.
 [group('package')]
 verify-runtime archive:

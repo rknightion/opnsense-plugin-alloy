@@ -22,13 +22,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Read the supported OPNsense coding rules
+      - name: Read the supported OPNsense coding rules and browser assets
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: opnsense/core
           ref: 92892df20aa292957c5609b75c0d7c2bfd29ada6 # 26.7.11
           path: .opnsense-core
-          sparse-checkout: ruleset.xml
+          sparse-checkout: |
+            /ruleset.xml
+            /src/opnsense/www/js/jquery-3.5.1.min.js
+            /src/opnsense/www/js/bootstrap.min.js
+            /src/opnsense/www/js/opnsense.js
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: rknightion/.github/.github/actions/setup-just@2d56b27a8290e60e5a4ed9d73e60895318e1c42a # v1.69.4
@@ -41,6 +45,7 @@ jobs:
           tools: phpcs:${{ steps.versions.outputs.phpcs }}
       - run: just style-php .opnsense-core
       - run: just check
+      - run: just check-editor .opnsense-core
 
   secrets:
     uses: rknightion/.github/.github/workflows/secret-scan.yml@2d56b27a8290e60e5a4ed9d73e60895318e1c42a # v1.69.4
