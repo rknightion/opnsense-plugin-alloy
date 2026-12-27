@@ -22,11 +22,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read the supported OPNsense coding rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: opnsense/core
+          ref: 92892df20aa292957c5609b75c0d7c2bfd29ada6 # 26.7.11
+          path: .opnsense-core
+          sparse-checkout: ruleset.xml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: rknightion/.github/.github/actions/setup-just@2d56b27a8290e60e5a4ed9d73e60895318e1c42a # v1.69.4
+      - id: versions
+        run: echo "phpcs=$(just --evaluate phpcs_version)" >> "$GITHUB_OUTPUT"
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.5'
           coverage: none
-      - uses: rknightion/.github/.github/actions/setup-just@2d56b27a8290e60e5a4ed9d73e60895318e1c42a # v1.69.4
+          tools: phpcs:${{ steps.versions.outputs.phpcs }}
+      - run: just style-php .opnsense-core
       - run: just check
 
   secrets:

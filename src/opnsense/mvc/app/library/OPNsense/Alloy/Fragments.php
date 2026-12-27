@@ -37,8 +37,11 @@ final class Fragments
                 if ($standalone && $depth === 0) {
                     // Top-level string tokens here are component labels. Reject ambiguous escapes.
                     $label = substr($text, $start, $i - $start);
-                    Catalogue::check(!str_contains($label, '\\')
-                        && !preg_match('/^opnsense_(host|self|metrics|logs|[a-f0-9]{32})$/D', $label), 'fragment.reserved');
+                    Catalogue::check(
+                        !str_contains($label, '\\')
+                        && !preg_match('/^opnsense_(host|self|metrics|logs|[a-f0-9]{32})$/D', $label),
+                        'fragment.reserved'
+                    );
                 }
             } elseif ($c === '{') {
                 $depth++;

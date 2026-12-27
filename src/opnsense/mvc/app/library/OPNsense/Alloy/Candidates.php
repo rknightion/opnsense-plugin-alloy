@@ -63,7 +63,8 @@ final class Candidates
             }
         }
         $permissions = fileperms($dir);
-        self::check(realpath($dir) === $dir && fileowner($dir) === 0 && $permissions !== false && !($permissions & 0022));
+        self::check(realpath($dir) === $dir && fileowner($dir) === 0
+            && $permissions !== false && !($permissions & 0022));
         if (filegroup($dir) !== self::localGroup($group)) {
             self::check(chgrp($dir, $group));
         }
@@ -153,12 +154,14 @@ final class Candidates
     {
         $ca = "$public/client-ca.crt";
         $key = @openssl_pkey_get_private($client['key'] ?? '');
-        Catalogue::check($key !== false
+        Catalogue::check(
+            $key !== false
             && @openssl_x509_check_private_key($client['cert'], $key)
             && !@openssl_x509_check_private_key(file_get_contents("$public/http.crt"), $key)
             && @openssl_x509_verify($client['cert'], file_get_contents($ca)) === 1
             && @openssl_x509_checkpurpose($client['cert'], X509_PURPOSE_SSL_CLIENT, [$ca]) === true,
-            'general.probe_cert_ref');
+            'general.probe_cert_ref'
+        );
         self::write("$private/probe.crt", $client['cert'], durable: $durable);
         self::write("$private/probe.key", $client['key'], durable: $durable);
     }
@@ -342,7 +345,10 @@ final class Candidates
     {
         $header = fgets($stderr, 128);
         // Drain even large diagnostics before waiting for the validator to exit.
-        while (!feof($stderr) && fread($stderr, 8192) !== false) {
+        while (!feof($stderr)) {
+            if (fread($stderr, 8192) === false) {
+                break;
+            }
         }
         $source = preg_match('/^(unmatched_source|unreadable_source):(0|[1-9][0-9]{0,6})\n$/D', $header ?: '', $match)
             ? [$match[1], (int)$match[2]] : null;

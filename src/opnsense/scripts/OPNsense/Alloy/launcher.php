@@ -40,8 +40,10 @@ if (($argv[1] ?? '') === 'state') {
     Candidates::check(is_dir($dir) && is_readable($dir) && is_writable($dir) && is_executable($dir));
     $entries = new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS);
     foreach (new RecursiveIteratorIterator($entries, RecursiveIteratorIterator::SELF_FIRST) as $entry) {
-        if ($entry->isLink() || !$entry->isReadable() || !$entry->isWritable()
-            || ($entry->isDir() ? !$entry->isExecutable() : !$entry->isFile())) {
+        if (
+            $entry->isLink() || !$entry->isReadable() || !$entry->isWritable()
+            || ($entry->isDir() ? !$entry->isExecutable() : !$entry->isFile())
+        ) {
             exit(65);
         }
     }

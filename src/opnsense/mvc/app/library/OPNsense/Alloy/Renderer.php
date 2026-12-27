@@ -95,7 +95,9 @@ final class Renderer
         }
         $m['environment'] = self::rows($m['environment'], ['name' => '', 'value' => '', 'scope' => ''], 'environment');
         $m['arguments'] = self::rows($m['arguments'], ['flag' => '', 'value' => null], 'arguments');
-        $m['customisations'] = self::rows($m['customisations'], ['target' => '', 'order' => 0, 'text' => ''], 'customisations');
+        $m['customisations'] = self::rows($m['customisations'], [
+            'target' => '', 'order' => 0, 'text' => '',
+        ], 'customisations');
         $m['metrics']['targets'] = self::rows($m['metrics']['targets'], [
             'address' => '', 'labels' => [], 'interval' => $m['metrics']['interval'],
         ], 'metrics.targets');
@@ -110,16 +112,23 @@ final class Renderer
         $mode = $g['mode'];
         C::check(in_array($mode, ['fleet', 'local'], true), 'general.mode');
         C::check(in_array($g['user'], ['alloy', 'root'], true), 'general.user');
-        C::check(in_array($g['stability'], ['generally-available', 'public-preview', 'experimental'], true), 'general.stability');
+        C::check(
+            in_array($g['stability'], ['generally-available', 'public-preview', 'experimental'], true),
+            'general.stability'
+        );
         C::check(in_array($g['log_level'], ['error', 'warn', 'info', 'debug'], true), 'general.log_level');
         C::check(in_array($g['log_format'], ['logfmt', 'json'], true), 'general.log_format');
         C::check(C::path($g['storage']), 'general.storage');
-        C::check(C::seconds($g['stop_timeout'], 'general.stop_timeout') > C::seconds($g['shutdown'], 'general.shutdown'),
-            'general.stop_timeout');
+        C::check(
+            C::seconds($g['stop_timeout'], 'general.stop_timeout') > C::seconds($g['shutdown'], 'general.shutdown'),
+            'general.stop_timeout'
+        );
         C::seconds($g['restart_delay'], 'general.restart_delay');
         C::check($g['sampling_fraction'] >= 0 && $g['sampling_fraction'] <= 1, 'general.sampling_fraction');
-        C::check(array_is_list($g['tracing_outputs']) && array_all($g['tracing_outputs'],
-            fn($v) => is_string($v) && preg_match('/^otelcol(\.[a-zA-Z_]\w*)+\.input$/D', $v)), 'general.tracing_outputs');
+        C::check(array_is_list($g['tracing_outputs']) && array_all(
+            $g['tracing_outputs'],
+            fn($v) => is_string($v) && preg_match('/^otelcol(\.[a-zA-Z_]\w*)+\.input$/D', $v)
+        ), 'general.tracing_outputs');
         C::check(($g['http_user'] === '') === ($g['http_password'] === ''), 'general.http_password');
         C::check($g['ca_ref'] === '' || $g['cert_ref'] !== '', 'general.cert_ref');
         if ($full) {
@@ -172,8 +181,10 @@ final class Renderer
                 $sources = $parts[1] === 'metrics.targets' ? $m['metrics']['targets'] : $m['logs']['files'];
                 ValidationError::check(isset($sources[$parts[2]]), 'customisations.dangling', "$field.target");
             }
-            if (($fleet && preg_match('/^(metrics\.|logs\.|local\.)/', $target))
-                || (!$fleet && str_starts_with($target, 'fleet.'))) {
+            if (
+                ($fleet && preg_match('/^(metrics\.|logs\.|local\.)/', $target))
+                || (!$fleet && str_starts_with($target, 'fleet.'))
+            ) {
                 continue;
             }
             try {
@@ -388,18 +399,27 @@ final class Renderer
             $nested = '';
             if ($source === 'host') {
                 if ($d['collectors']) {
-                    C::check(array_is_list($d['collectors']) && array_all($d['collectors'],
-                        fn($v) => is_string($v) && preg_match('/^[a-z0-9_]+$/D', $v)), 'metrics.collectors');
+                    C::check(array_is_list($d['collectors']) && array_all(
+                        $d['collectors'],
+                        fn($v) => is_string($v) && preg_match('/^[a-z0-9_]+$/D', $v)
+                    ), 'metrics.collectors');
                     $fields['set_collectors'] = json_encode($d['collectors']);
                 }
                 if ($d['textfile_dir'] !== '') {
                     C::check(C::path($d['textfile_dir']), 'metrics.textfile_dir');
-                    $nested = $this->block("$key.exporter.textfile", 'textfile', ['directory' => self::quote($d['textfile_dir'])]);
+                    $nested = $this->block("$key.exporter.textfile", 'textfile', [
+                        'directory' => self::quote($d['textfile_dir']),
+                    ]);
                 }
             }
             $out .= $this->block("$key.exporter", "prometheus.exporter.$exporter \"$id\"", $fields, $nested);
-            $out .= $this->scrape($key, $id, "prometheus.exporter.$exporter.$id.targets",
-                $d['interval'], $d['labels']['instance'] ?? '');
+            $out .= $this->scrape(
+                $key,
+                $id,
+                "prometheus.exporter.$exporter.$id.targets",
+                $d['interval'],
+                $d['labels']['instance'] ?? ''
+            );
         }
         foreach ($d['targets'] as $uuid => $target) {
             $key = "metrics.targets.$uuid";
@@ -409,8 +429,13 @@ final class Renderer
             $interval = $target['interval'] === '' ? $d['interval'] : $target['interval'];
             C::seconds($interval, "$key.interval");
             $targets = '[' . self::map(['__address__' => $target['address']] + $target['labels']) . ']';
-            $out .= $this->scrape($key, 'opnsense_' . str_replace('-', '', $uuid),
-                $targets, $interval, '');
+            $out .= $this->scrape(
+                $key,
+                'opnsense_' . str_replace('-', '', $uuid),
+                $targets,
+                $interval,
+                ''
+            );
         }
         return $out;
     }

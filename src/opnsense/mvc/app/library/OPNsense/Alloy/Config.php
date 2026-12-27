@@ -151,7 +151,10 @@ final class Config
     public static function checkTrust(array $model, array $names): void
     {
         if ($model['general']['mode'] === 'fleet') {
-            Catalogue::check(Settings::trust($model, $names) === $model['fleet']['trust'], 'fleet.acknowledgement_required');
+            Catalogue::check(
+                Settings::trust($model, $names) === $model['fleet']['trust'],
+                'fleet.acknowledgement_required'
+            );
         }
     }
 
@@ -161,7 +164,8 @@ final class Config
         [$model, $private] = Settings::split($snapshot['alloy']);
         $render = Renderer::render($snapshot['alloy'], false);
         $names = array_keys($render['environment']);
-        $trusted = $model['general']['mode'] === 'fleet' && Settings::trust($model, $names) === $model['fleet']['trust'];
+        $trusted = $model['general']['mode'] === 'fleet'
+            && Settings::trust($model, $names) === $model['fleet']['trust'];
         unset($model['fleet']['trust']);
         $response = [
             'version' => 1, 'revision' => $snapshot['revision'], 'alloy' => $model,
@@ -203,7 +207,10 @@ final class Config
         }
         return Runtime::writer(function () use ($prior, $draft, $dependencies, $request) {
             $saved = self::locked(function () use ($prior, $draft, $dependencies, $request) {
-                if (self::snapshot() !== $prior || ($dependencies !== null && Candidates::dependencies($draft) !== $dependencies)) {
+                if (
+                    self::snapshot() !== $prior
+                    || ($dependencies !== null && Candidates::dependencies($draft) !== $dependencies)
+                ) {
                     throw new DomainException('stale_revision');
                 }
                 if ($request['plan_if_required'] ?? false) {
@@ -212,7 +219,12 @@ final class Config
                         return $plan;
                     }
                 }
-                $draft['state'] = Runtime::select($prior, $draft, $request['state_plan'] ?? null, $request['state_action'] ?? null);
+                $draft['state'] = Runtime::select(
+                    $prior,
+                    $draft,
+                    $request['state_plan'] ?? null,
+                    $request['state_action'] ?? null
+                );
                 $draft['revision'] = self::revision();
                 self::restore($draft);
                 return $draft;
