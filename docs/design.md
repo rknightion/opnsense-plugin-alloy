@@ -10,6 +10,8 @@ description: How the plugin manages the Alloy process, separates Fleet and local
 Author: Rob Knight, with Codex. Date: 26 December 2026.
 Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for lifecycle recovery, safe validation feedback and automatic package retention. Live package qualification is recorded separately.
 
+The publication job attests the exact public downloads after native catalogue checks. The [publication guide](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md) describes the scope of that evidence and the [migration guide](migration.md#verify-the-downloads) checks it before extraction.
+
 This design record covers package management, local process configuration and Fleet-owned telemetry pipelines. For the current procedures, start with the [operator guide](index.md).
 
 ## Editing and performance
