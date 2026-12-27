@@ -8,7 +8,14 @@ const repo = process.argv[2] ?? fileURLToPath(new URL('../', import.meta.url));
 const view = readFileSync(join(repo, 'src/opnsense/mvc/app/views/OPNsense/Alloy/status.volt'), 'utf8');
 assert.ok(/<button\b[^>]*\bdata-toggle-polling\b/.test(view), 'Expected an automatic polling control');
 const source = readFileSync(join(repo, 'src/opnsense/www/js/alloy-status.js'), 'utf8');
-const {watchStatus} = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+const statusUrl = moduleUrl(source);
+const {statusValues, watchStatus} = await import(statusUrl);
+
+const translatedRunning = `En marche "locale" & <test> 'sûr'`;
+const translatedStopped = 'Arrêté';
+assert.equal(statusValues({process: 'running'}, {running: translatedRunning}).process, translatedRunning,
+    'Status values must use OPNsense translations');
 
 class Element extends EventTarget {
     constructor(text = '', dataset = {}) {
@@ -34,8 +41,10 @@ class Element extends EventTarget {
 const refresh = new Element('Refresh status');
 const toggle = new Element('Pause automatic refresh', {pause: 'Pause automatic refresh', resume: 'Resume automatic refresh'});
 const polling = new Element('Polling enabled', {enabled: 'Polling enabled', paused: 'Polling paused'});
-const output = new Element('Loading', {updated: 'Last checked', unavailable: 'Status unavailable'});
-const live = new Element('', {changed: 'Status changed', recovered: 'Status recovered'});
+const output = new Element('Loading', {updated: '%{1} · Dernière vérification', unavailable: 'Status unavailable'});
+const live = new Element('', {
+    changed: 'Modifié · %{1}', recovered: '%{1} · Récupéré', valueChanged: '%{2} · %{1}'
+});
 const processCell = new Element('—', {value: 'process'});
 processCell.closest = () => ({querySelector: () => ({textContent: 'Process'})});
 const elements = {
@@ -46,6 +55,7 @@ const elements = {
     '[role="status"]': live
 };
 const root = {
+    dataset: {running: translatedRunning, stopped: translatedStopped},
     querySelector: selector => elements[selector],
     querySelectorAll: selector => {
         assert.equal(selector, '[data-value]');
@@ -105,7 +115,7 @@ function calls(expected) {
 watchStatus(root);
 calls(1);
 await respond(running);
-assert.equal(processCell.textContent, 'Running');
+assert.equal(processCell.textContent, translatedRunning);
 const firstAnnouncement = live.writes;
 assert.equal(firstAnnouncement, 0, 'Initial automatic success should not announce a timestamp');
 const firstCheck = output.writes;
@@ -116,13 +126,13 @@ calls(2);
 await respond(running);
 assert.equal(live.writes, firstAnnouncement, 'An unchanged poll should stay silent');
 assert.equal(output.writes, firstCheck + 1, 'An unchanged poll should still update the visible last check');
-assert.match(output.textContent, /^Last checked /);
+assert.match(output.textContent, / · Dernière vérification$/);
 
 await advance(30000);
 calls(3);
 await respond(stopped);
-assert.equal(processCell.textContent, 'Stopped');
-assert.match(live.textContent, /Process.*Stopped/, 'Announce changed values');
+assert.equal(processCell.textContent, translatedStopped);
+assert.equal(live.textContent, 'Modifié · Arrêté · Process', 'Announce changed values in the translated order');
 
 toggle.click();
 assert.equal(toggle.textContent, 'Resume automatic refresh');
@@ -177,9 +187,9 @@ assert.equal(live.writes, beforeRepeatedFailure + 1, 'A failed manual refresh sh
 await advance(30000);
 calls(9);
 await respond(stopped);
-assert.match(live.textContent, /^Status recovered /, 'Announce recovery with the same values');
+assert.match(live.textContent, /Dernière vérification · Récupéré$/, 'Announce recovery with the same values');
 assert.equal(output.className, 'text-muted');
-assert.equal(processCell.textContent, 'Stopped');
+assert.equal(processCell.textContent, translatedStopped);
 
 await advance(30000);
 calls(10);
@@ -187,4 +197,73 @@ toggle.click();
 await respond(stopped);
 await advance(60000);
 calls(10);
-console.log('Status polling, pause/resume, manual refresh and live announcements passed');
+
+const labels = {
+    unknown: '0',
+    revisionsMatch: 'Identiques',
+    notApplicable: 'Sans objet',
+    noRecovery: 'Aucune',
+    offlineRestore: 'Restauration hors ligne'
+};
+const known = statusValues({process: '<untrusted>', mode: 'local', active_revision: '0', saved_revision: '0'}, labels);
+assert.equal(known.process, '0', 'Unknown API status renders only the known label');
+assert.equal(known.revisions, 'Identiques', 'A translated unknown label must not affect revision validation');
+assert.equal(known.fleet, 'Sans objet');
+assert.equal(known.recovery, 'Aucune');
+assert.equal(statusValues({maintenance: 'rollback-required'}, labels).recovery, 'Restauration hors ligne');
+assert.equal(statusValues({process: 'running'}).process, 'Running', 'Old dictionaries continue to have English values');
+
+const metadata = readFileSync(join(repo, 'src/opnsense/www/js/widgets/Metadata/Alloy.xml'), 'utf8');
+const widgetLabels = Object.fromEntries(
+    Array.from(metadata.match(/<translations>([\s\S]+?)<\/translations>/)[1].matchAll(/<(\w+)>([^<>]+)<\/\1>/g),
+        ([, key, value]) => [key, value])
+);
+const attributes = view.match(/<div id="alloy-status-page"([\s\S]*?)>/)[1];
+const pageLabels = Object.fromEntries(
+    Array.from(attributes.matchAll(/data-([a-z-]+)="{{ lang\._\('([^']+)'\) }}"/g), ([, key, value]) => [
+        key.replace(/-([a-z])/g, (_, char) => char.toUpperCase()), value
+    ])
+);
+const fallbackLabels = Object.fromEntries(
+    Array.from(source.matchAll(/label\('([a-zA-Z]+)', '([^']+)'\)/g), ([, key, value]) => [key, value])
+);
+assert.deepEqual(pageLabels, fallbackLabels, 'Each fallback needs a native Status translation entry');
+for (const [key, value] of Object.entries(pageLabels)) {
+    assert.equal(widgetLabels[key], value, `Status and dashboard translation differ for ${key}`);
+}
+for (const [attribute, placeholders] of Object.entries({
+    updated: ['%{1}'],
+    changed: ['%{1}'],
+    'value-changed': ['%{1}', '%{2}'],
+    recovered: ['%{1}']
+})) {
+    const message = view.match(new RegExp(`data-${attribute}="{{ lang\\._\\('([^']+)'\\) }}"`))?.[1];
+    assert.ok(message, `Missing translated status message ${attribute}`);
+    assert.deepEqual(message.match(/%\{[1-9][0-9]*\}/g)?.sort(), placeholders, `Unexpected variables in ${attribute}`);
+}
+
+// Exercise the actual widget tick with the native metadata keys and a translated phrase containing markup.
+globalThis.BaseTableWidget = class {};
+const escaped = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+globalThis.$ = selector => {
+    assert.equal(selector, '<span>');
+    return {text: value => ({html: () => escaped(value)})};
+};
+const widgetSource = readFileSync(join(repo, 'src/opnsense/www/js/widgets/Alloy.js'), 'utf8');
+const {default: Alloy} = await import(moduleUrl(widgetSource.replace('../alloy-status.js', statusUrl)));
+const widget = new Alloy();
+widget.translations = {...widgetLabels, process: 'Processus', running: translatedRunning, yes: 'Oui'};
+widget.ajaxCall = async route => {
+    assert.equal(route, '/api/alloy/service/status');
+    return {process: 'running', ready: true};
+};
+widget.dataChanged = () => true;
+let widgetRows;
+widget.updateTable = (table, rows) => {
+    assert.equal(table, 'alloy-status-table');
+    widgetRows = rows;
+};
+await widget.onWidgetTick();
+assert.deepEqual(widgetRows[0], ['Processus', escaped(translatedRunning)]);
+assert.deepEqual(widgetRows[1], ['Ready', 'Oui']);
+console.log('Status polling, pause/resume, manual refresh, live announcements and translations passed');

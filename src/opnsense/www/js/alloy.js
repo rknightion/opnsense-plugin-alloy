@@ -5,8 +5,26 @@ $(function () {
 
     const root = $('#alloy');
     const field = id => $(document.getElementById(id));
+    if (!root.length) return;
+    const messages = document.getElementById('alloy-messages').dataset;
+    // Translations can reorder placeholders. Interpolated values are never parsed as templates.
+    const format = (message, ...values) => message.replace(/%\{([1-9][0-9]*)\}/g,
+        (placeholder, index) => values[Number(index) - 1] ?? placeholder);
     const settings = '/api/alloy/settings/';
     const service = '/api/alloy/service/';
+    const actionNames = Object.fromEntries(Array.from(root[0].querySelectorAll('button[data-service]'),
+        button => [button.dataset.service, button.textContent.trim()]));
+    const statusLabels = {
+        process: {
+            running: messages.stateRunning, stopped: messages.stateStopped,
+            'restart-loop': messages.stateRestartLoop, orphaned: messages.stateOrphaned
+        },
+        health: {healthy: messages.stateHealthy, unhealthy: messages.stateUnhealthy},
+        fleet: {loaded: messages.stateLoaded, failed: messages.stateFailed, 'not-applicable': messages.stateNotApplicable},
+        delivery: {activity: messages.stateActivity, 'loss-reported': messages.stateLossReported}
+    };
+    const statusLabel = (key, value) => typeof value === 'string' && Object.hasOwn(statusLabels[key], value)
+        ? statusLabels[key][value] : messages.stateUnknown;
     const collections = ['metrics.targets', 'logs.files', 'environment', 'arguments', 'customisations'];
     const maps = ['fleet.attributes', 'logs.labels', 'metrics.labels'];
     const lists = ['general.tracing_outputs', 'metrics.collectors'];
@@ -28,93 +46,93 @@ $(function () {
     let availableBlocks = [];
 
     // Display only local guidance. Arbitrary server messages and JSON parser errors can contain draft values.
-    const httpAuthHint = 'Set both the HTTP username and password, or clear both.';
+    const httpAuthHint = messages.hintHttpCredentials;
     const hints = {
         'general.http_user': httpAuthHint,
-        'general.port': 'Enter a listen port from 1 to 65535.',
-        'general.address': 'Enter an IPv4 or IPv6 listen address.',
-        'general.storage': 'Choose an absolute storage directory.',
-        'general.sampling_fraction': 'Enter a sampling fraction from 0 to 1.',
-        'general.stop_timeout': 'Allow more time than the component shutdown deadline.',
+        'general.port': messages.hintGeneralPort,
+        'general.address': messages.hintGeneralAddress,
+        'general.storage': messages.hintGeneralStorage,
+        'general.sampling_fraction': messages.hintGeneralSamplingFraction,
+        'general.stop_timeout': messages.hintGeneralStopTimeout,
         'general.http_password': httpAuthHint,
-        'general.cert_ref': 'Choose a server certificate with its private key before enabling client authentication.',
-        'general.ca_ref': 'Choose the client CA that signed the readiness probe certificate.',
-        'general.tracing_outputs': 'Enter one component input per line, such as otelcol.exporter.otlp.example.input.',
-        'general.probe_cert_ref': 'For mutual TLS, choose a separate client certificate signed by the selected CA.',
-        'fleet.url': 'Enter an HTTPS Fleet endpoint without embedded credentials.',
-        'fleet.id': 'Enter a unique collector ID.',
-        'fleet.username': 'Enter the Fleet Management account ID.',
-        'fleet.token': 'Set the Fleet Management token.',
-        'fleet.poll': 'Use a Fleet poll interval of at least 10 seconds.',
-        'fleet.attributes': 'Use string values and avoid attribute names starting with collector.',
-        'fleet.acknowledgement_required': 'Review and confirm Fleet access, then validate again.',
-        'metrics.collectors': 'Enter one collector per line using lowercase letters, digits and underscores.',
-        'metrics.textfile_dir': 'Enter an absolute directory without wildcards or .. segments, or leave it blank.',
-        'metrics.labels.instance': 'Use a string for the instance label.',
-        'metrics.sources': 'Enable host or self metrics, or add a scrape target.',
-        'metrics.url': 'Enter the remote write URL without embedded credentials.',
-        'metrics.username': 'Enter the remote write username.',
-        'metrics.token': 'Set the remote write token.',
-        'metrics.targets.address': 'Enter a scrape address as host:port and remove any __address__ label.',
-        'logs.sources': 'Add a log file or disable log collection.',
-        'logs.url': 'Enter the Loki write URL without embedded credentials.',
-        'logs.username': 'Enter the Loki username.',
-        'logs.token': 'Set the Loki token.',
-        'logs.files.path': 'Enter an absolute path or glob and remove any __path__ label.',
-        'arguments.graphql': 'Enable the GraphQL server or disable its playground.',
-        'arguments.flag_or_value': 'Choose a supported startup option and enter a value of the indicated type.',
-        'environment.scope': 'Export the variable to local, fleet or shared.',
-        'arguments.stability': 'Remove the experimental option or select experimental stability.',
-        'arguments.duplicate': 'Use each startup option only once.',
-        'environment.duplicate': 'Give exported variables distinct names.',
-        'environment.name': 'Choose a non-reserved variable name using letters, digits and underscores.',
-        'customisations.order': 'Use a different order number for each addition to the same block.',
-        'customisations.target': 'Choose an available block and move this addition to it.',
-        'customisations.dangling': 'Restore the source or remove the addition that refers to it.',
-        'fragment.braces': 'Close each open brace in the additional configuration.',
-        'fragment.escape': 'Remove the closing brace that closes the surrounding block.',
-        'fragment.newline': 'Use LF or CRLF line endings in the additional configuration.',
-        'fragment.string': 'Close the string. Keep double-quoted strings on one line or use backticks for multiline text.',
-        'fragment.comment': 'Close the comment in the additional configuration.',
-        'fragment.reserved': 'Choose a component name outside the reserved OPNsense names.',
-        'fragment.tls': 'Remove insecure_skip_verify from the Fleet configuration.',
-        certificate: 'Check that the selected certificates and authorities are still available in the trust store.',
-        labels: 'Use string values and label names starting with a letter or underscore, followed by letters, digits or underscores.',
-        'request.size': 'Reduce the submitted settings to at most 2 MiB.',
-        'model.size': 'Reduce the saved configuration to at most 1 MiB.',
-        'customisations.text': 'Limit each configuration addition to 64 KiB.',
-        request: 'Check the request format and reload the saved settings after preserving your edits.',
-        duration: 'Enter a positive duration with a unit, such as 30s.',
-        invalid_configuration: 'Alloy rejected the configuration. Check the syntax and component settings.',
-        unmatched_source: 'No files matched this path. Check the file name or glob and try again.',
-        unreadable_source: 'Check that the service account can traverse each parent directory and read every matching file.',
-        backend_unavailable: 'The Alloy backend is unavailable. Check configd and refresh status.',
-        denied: 'Alloy settings require a full administrator with write access.',
-        apply_required: 'Use Apply saved settings before starting the service or moving storage.',
-        restore_required: 'Check the restored settings, then use Apply saved settings.',
-        move_required: 'Use Move storage to change an existing storage directory.',
-        unsafe_move: 'Check storage ownership and choose a safe, empty destination.',
-        insufficient_space: 'The target needs enough free space for the queue and a reserve of 5% or 16 MiB, whichever is larger.',
-        space_unavailable: 'Could not check free space. Verify the target filesystem is mounted and accessible.',
-        copy_failed: 'The storage copy failed. Keep any partial copy offline and use a fresh, empty target.',
-        storage_failed: 'Check storage ownership, permissions and the service account.',
-        move_failed: 'Check the saved storage path and keep the unused copy offline.',
-        preflight_failed: 'Check the active configuration and the plugin state directory.',
-        validation_failed: 'Validate the saved settings and check the configured sources.',
-        activation_failed: 'Check the active revision and whether recovery is required.',
-        commit_failed: 'Check the saved and active revisions and any recovery message.',
-        stop_failed: 'Check the supervisor and collector before retrying.',
-        start_failed: 'Check the listener, service account and readiness.',
-        recovery_failed: 'Preserve the journal and follow the recovery instructions.',
-        interrupted: 'An interrupted operation was recovered. Check the active revision.',
-        busy: 'Another operation is in progress. Refresh status before continuing.',
-        maintenance: 'Wait for package maintenance to finish and refresh status.',
-        recovery_required: 'Refresh status and follow the recovery instructions.',
-        no_recovery: 'There is no operation to recover. Refresh status.',
-        handover: 'Complete the existing collector handover before continuing.',
-        stale: 'Settings changed elsewhere. Reload the saved settings before continuing.',
-        stale_revision: 'Settings changed elsewhere. Reload the saved settings before continuing.',
-        state_conflict: 'Validate again and review the new state decision.'
+        'general.cert_ref': messages.hintGeneralCertRef,
+        'general.ca_ref': messages.hintGeneralCaRef,
+        'general.tracing_outputs': messages.hintGeneralTracingOutputs,
+        'general.probe_cert_ref': messages.hintGeneralProbeCertRef,
+        'fleet.url': messages.hintFleetUrl,
+        'fleet.id': messages.hintFleetId,
+        'fleet.username': messages.hintFleetUsername,
+        'fleet.token': messages.hintFleetToken,
+        'fleet.poll': messages.hintFleetPoll,
+        'fleet.attributes': messages.hintFleetAttributes,
+        'fleet.acknowledgement_required': messages.hintFleetAcknowledgementRequired,
+        'metrics.collectors': messages.hintMetricsCollectors,
+        'metrics.textfile_dir': messages.hintMetricsTextfileDir,
+        'metrics.labels.instance': messages.hintMetricsLabelsInstance,
+        'metrics.sources': messages.hintMetricsSources,
+        'metrics.url': messages.hintMetricsUrl,
+        'metrics.username': messages.hintMetricsUsername,
+        'metrics.token': messages.hintMetricsToken,
+        'metrics.targets.address': messages.hintMetricsTargetsAddress,
+        'logs.sources': messages.hintLogsSources,
+        'logs.url': messages.hintLogsUrl,
+        'logs.username': messages.hintLogsUsername,
+        'logs.token': messages.hintLogsToken,
+        'logs.files.path': messages.hintLogsFilesPath,
+        'arguments.graphql': messages.hintArgumentsGraphql,
+        'arguments.flag_or_value': messages.hintArgumentsFlagOrValue,
+        'environment.scope': messages.hintEnvironmentScope,
+        'arguments.stability': messages.hintArgumentsStability,
+        'arguments.duplicate': messages.hintArgumentsDuplicate,
+        'environment.duplicate': messages.hintEnvironmentDuplicate,
+        'environment.name': messages.hintEnvironmentName,
+        'customisations.order': messages.hintCustomisationsOrder,
+        'customisations.target': messages.hintCustomisationsTarget,
+        'customisations.dangling': messages.hintCustomisationsDangling,
+        'fragment.braces': messages.hintFragmentBraces,
+        'fragment.escape': messages.hintFragmentEscape,
+        'fragment.newline': messages.hintFragmentNewline,
+        'fragment.string': messages.hintFragmentString,
+        'fragment.comment': messages.hintFragmentComment,
+        'fragment.reserved': messages.hintFragmentReserved,
+        'fragment.tls': messages.hintFragmentTls,
+        certificate: messages.hintCertificate,
+        labels: messages.hintLabels,
+        'request.size': messages.hintRequestSize,
+        'model.size': messages.hintModelSize,
+        'customisations.text': messages.hintCustomisationsText,
+        request: messages.hintRequest,
+        duration: messages.hintDuration,
+        invalid_configuration: messages.hintInvalidConfiguration,
+        unmatched_source: messages.hintUnmatchedSource,
+        unreadable_source: messages.hintUnreadableSource,
+        backend_unavailable: messages.hintBackendUnavailable,
+        denied: messages.hintDenied,
+        apply_required: messages.hintApplyRequired,
+        restore_required: messages.hintRestoreRequired,
+        move_required: messages.hintMoveRequired,
+        unsafe_move: messages.hintUnsafeMove,
+        insufficient_space: messages.hintInsufficientSpace,
+        space_unavailable: messages.hintSpaceUnavailable,
+        copy_failed: messages.hintCopyFailed,
+        storage_failed: messages.hintStorageFailed,
+        move_failed: messages.hintMoveFailed,
+        preflight_failed: messages.hintPreflightFailed,
+        validation_failed: messages.hintValidationFailed,
+        activation_failed: messages.hintActivationFailed,
+        commit_failed: messages.hintCommitFailed,
+        stop_failed: messages.hintStopFailed,
+        start_failed: messages.hintStartFailed,
+        recovery_failed: messages.hintRecoveryFailed,
+        interrupted: messages.hintInterrupted,
+        busy: messages.hintBusy,
+        maintenance: messages.hintMaintenance,
+        recovery_required: messages.hintRecoveryRequired,
+        no_recovery: messages.hintNoRecovery,
+        handover: messages.hintHandover,
+        stale: messages.hintStale,
+        stale_revision: messages.hintStale,
+        state_conflict: messages.hintStateConflict
     };
 
     class FormError extends Error {
@@ -237,12 +255,12 @@ $(function () {
         let input = error instanceof FormError ? $(error.control) : findControl(data.field || code);
         let message = error instanceof FormError ? error.message
             : typeof code === 'string' && Object.hasOwn(hints, code) ? hints[code]
-            : error.status === 422 ? 'Check the draft settings and validate again.'
-            : error.status === 409 ? 'Refresh status and validate again before continuing.'
-            : 'Request failed. Check access and connectivity.';
-        if (error.status === 409) message = 'Conflict. Your edits remain here. ' + message;
+            : error.status === 422 ? messages.draftInvalid
+            : error.status === 409 ? messages.refreshAndValidate
+            : messages.requestFailed;
+        if (error.status === 409) message = format(messages.conflictAdvice, message);
         if (availableBlocks.includes(data.field)) {
-            message += ' Check block ' + blockName(data.field) + '.';
+            message = format(messages.checkBlock, message, blockName(data.field));
             if (!input.length) {
                 updateBlocks(availableBlocks);
                 input = field('advanced.target').val(data.field);
@@ -251,7 +269,7 @@ $(function () {
         if (input.is(':disabled')) {
             const clear = input.next('.alloy-clear').find('input:checked');
             input = clear.length ? clear : field('general.mode');
-            if (!clear.length) message += ' Switch modes to edit the inactive settings.';
+            if (!clear.length) message = format(messages.switchMode, message);
         }
         if (input.length) {
             reveal(input);
@@ -264,7 +282,7 @@ $(function () {
                     const offset = parts.slice(0, data.line - 1).reduce((n, line) => n + line.length + 1, 0)
                         + new TextDecoder().decode(bytes.subarray(0, column - 1)).length;
                     input[0].setSelectionRange(offset, offset);
-                    message += ' Line ' + data.line + ', column ' + column + '.';
+                    message = format(messages.syntaxPosition, message, data.line, column);
                 }
             }
             if (input.is('#alloy-ack')) input.prop('checked', false);
@@ -331,7 +349,7 @@ $(function () {
             const key = this.dataset.target;
             const inactive = mode() === 'fleet' ? /^(local|metrics|logs)\./.test(key) : key.startsWith('fleet.');
             $(this).find('textarea, input').prop('disabled', inactive);
-            $(this).find('small').text(inactive ? 'Inactive in this mode' : '');
+            $(this).find('small').text(inactive ? messages.inactiveMode : '');
         });
         root.find('[data-add="customisations"]').prop('disabled', !field('advanced.target').val());
         if (saved) showIncomplete();
@@ -340,15 +358,15 @@ $(function () {
     function showIncomplete() {
         const missing = [];
         const fleet = mode() === 'fleet';
-        const note = fleet ? 'Draft mode is Fleet. Fleet owns all pipelines. Local settings are retained and inactive.'
-            : 'Draft mode is Local. Pipelines are built here. Fleet settings are retained and inactive.';
+        const note = fleet ? messages.draftFleet
+            : messages.draftLocal;
         if (field('alloy-mode').text() !== note) field('alloy-mode').text(note);
         for (const group of fleet ? ['fleet'] : ['metrics', 'logs']) {
             if (group !== 'fleet' && !field(group + '.enabled').prop('checked')) continue;
             const names = {
-                fleet: {url: 'Fleet HTTPS endpoint', username: 'Fleet account ID', id: 'Collector ID'},
-                metrics: {url: 'Prometheus remote write URL', username: 'Metrics username'},
-                logs: {url: 'Loki push URL', username: 'Logs username'}
+                fleet: {url: messages.fleetEndpointLabel, username: messages.fleetAccountLabel, id: messages.collectorIdLabel},
+                metrics: {url: messages.metricsEndpointLabel, username: messages.metricsUserLabel},
+                logs: {url: messages.logsEndpointLabel, username: messages.logsUserLabel}
             };
             for (const [name, label] of Object.entries(names[group])) {
                 const key = group + '.' + name;
@@ -356,17 +374,19 @@ $(function () {
             }
             const token = group + '.token';
             if (!field(token).val() && (!saved.is_set[token] || root.find('[data-clear="' + token + '"]').prop('checked'))) {
-                missing.push([token, {fleet: 'Enrolment token', metrics: 'Metrics write token', logs: 'Logs write token'}[group]]);
+                missing.push([token, {fleet: messages.enrolmentTokenLabel, metrics: messages.metricsTokenLabel, logs: messages.logsTokenLabel}[group]]);
             }
             if (group === 'metrics' && !field('metrics.host').prop('checked') && !field('metrics.self').prop('checked')
-                && !rows('metrics.targets').children().length) missing.push(['metrics.sources', 'Choose a metric source']);
-            if (group === 'logs' && !rows('logs.files').children().length) missing.push(['logs.sources', 'Add a log file']);
+                && !rows('metrics.targets').children().length) missing.push(['metrics.sources', messages.missingMetricSource]);
+            if (group === 'logs' && !rows('logs.files').children().length) missing.push(['logs.sources', messages.missingLogSource]);
             if (group !== 'fleet') {
                 const key = group === 'metrics' ? 'metrics.targets' : 'logs.files';
                 const name = group === 'metrics' ? 'address' : 'path';
                 rows(key).children().each(function (index) {
                     if (!$(this).find('[data-key="' + name + '"]').val().trim()) {
-                        missing.push([key + '.' + this.dataset.id + '.' + name, rowTitle(key, index) + ' ' + name]);
+                        const label = name === 'address' ? messages.missingAddressLabel : messages.missingPathLabel;
+                        missing.push([key + '.' + this.dataset.id + '.' + name,
+                            format(messages.missingRowField, rowTitle(key, index), label)]);
                     }
                 });
             }
@@ -376,7 +396,7 @@ $(function () {
         if (region.data('signature') === signature) return;
         region.data('signature', signature).empty();
         if (missing.length) {
-            region.append($('<strong>').text('Required for collection'));
+            region.append($('<strong>').text(messages.requiredForCollection));
             for (const [key, label] of missing) {
                 region.append($('<button type="button" class="btn btn-link">').text(label).attr('data-required', key));
             }
@@ -405,7 +425,7 @@ $(function () {
         clearHint();
         dirty = true;
         resetReview();
-        feedback('Unsaved edits. Save before applying these changes.', 'warning');
+        feedback(messages.unsavedEdits, 'warning');
         controls();
     }
 
@@ -415,7 +435,7 @@ $(function () {
         for (const [key, label] of entries) select.append(new Option(label, key));
         if (value !== undefined && value !== null) {
             if (value && !entries.some(([key]) => key === value)) {
-                select.append(new Option(value + ' (unavailable)', value));
+                select.append(new Option(format(messages.unavailableOption, value), value));
             }
             select.val(value);
         }
@@ -424,12 +444,12 @@ $(function () {
 
     function secret(input, key) {
         const present = saved.is_set[key] === true;
-        input.val('').attr('placeholder', present ? 'Stored — type to replace' : 'Not set');
+        input.val('').attr('placeholder', present ? messages.storedSecret : messages.secretNotSet);
         const clear = $('<input type="checkbox">').attr('data-clear', key).prop('disabled', !present);
         const name = input.attr('aria-label');
-        if (name) clear.attr('aria-label', 'Clear stored value for ' + name);
+        if (name) clear.attr('aria-label', format(messages.clearNamedSecret, name));
         clear.on('change', () => input.prop('disabled', clear.prop('checked')).val(''));
-        input.after($('<label class="alloy-clear">').append(clear, ' Clear stored value'));
+        input.after($('<label class="alloy-clear">').append(clear, document.createTextNode(' ' + messages.clearSecret)));
     }
 
     function lines(value) {
@@ -452,10 +472,10 @@ $(function () {
             try {
                 parsed = JSON.parse(value);
             } catch {
-                throw new FormError('Enter a valid JSON object or one name=value pair per line.', control);
+                throw new FormError(messages.mapInvalid, control);
             }
             if (Object.values(parsed).some(entry => typeof entry !== 'string')) {
-                throw new FormError('Use string values in this JSON object.', control);
+                throw new FormError(messages.mapStrings, control);
             }
             return parsed;
         }
@@ -465,7 +485,7 @@ $(function () {
             const i = line.indexOf('=');
             const name = line.slice(0, i).trim();
             if (i < 1 || !name || Object.hasOwn(map, name)) {
-                throw new FormError('Enter one unique name=value pair per line.', control);
+                throw new FormError(messages.mapDuplicates, control);
             }
             map[name] = line.slice(i + 1);
         }
@@ -476,29 +496,32 @@ $(function () {
         if (kind === 'bool') {
             return $('<input type="checkbox">').prop('checked', value === true);
         }
-        if (Array.isArray(kind)) {
+        if (kind && typeof kind === 'object') {
             return options($('<select class="form-control">'), kind, value);
         }
         const multi = ['map', 'body', 'list'].includes(kind);
         const input = multi ? $('<textarea class="form-control">').attr('rows', kind === 'body' ? 6 : 2)
             : $('<input class="form-control">').attr('type', kind === 'int' ? 'number' : kind === 'password' ? 'password' : 'text');
         if (kind === 'password') input.attr('autocomplete', 'new-password');
-        if (kind === 'list') input.attr('placeholder', 'One value per line');
+        if (kind === 'list') input.attr('placeholder', messages.listPlaceholder);
         return input.val(kind === 'map' ? formatMap(value) : kind === 'list' ? (value || []).join('\n') : value ?? '');
     }
 
     function rowTitle(key, index) {
         const names = {
-            'metrics.targets': 'Scrape target', 'logs.files': 'Log file', environment: 'Environment variable',
-            arguments: 'Startup option', customisations: 'Configuration addition'
+            'metrics.targets': messages.scrapeTargetNumber,
+            'logs.files': messages.logFileNumber,
+            environment: messages.variableNumber,
+            arguments: messages.startupOptionNumber,
+            customisations: messages.customisationNumber
         };
-        return names[key] + ' ' + (index + 1);
+        return format(names[key], index + 1);
     }
 
     function blockName(target) {
         return target.replace(/^(metrics\.targets|logs\.files)\.([^.]+)\./, (_, key, id) => {
             const index = rows(key).children().filter((_, row) => row.dataset.id === id).index();
-            return (index < 0 ? 'Missing source' : rowTitle(key, index)) + ' · ';
+            return (index < 0 ? messages.missingSource : rowTitle(key, index)) + ' · ';
         });
     }
 
@@ -508,20 +531,20 @@ $(function () {
                 const name = rowTitle(key, index);
                 const row = $(this);
                 row.find('.panel-title').text(name);
-                row.find('[data-remove]').attr('aria-label', 'Remove ' + name);
-                row.find('[data-clear]').attr('aria-label', 'Clear stored value for ' + name);
+                row.find('[data-remove]').attr('aria-label', format(messages.removeNamedRow, name));
+                row.find('[data-clear]').attr('aria-label', format(messages.clearNamedSecret, name));
                 if (key === 'customisations') row.find('code').text(blockName(this.dataset.target));
             });
         }
         const last = removed.at(-1);
-        field('alloy-undo').prop('hidden', !last).text(last ? 'Undo removal of ' + last.title : '');
+        field('alloy-undo').prop('hidden', !last).text(last ? format(messages.undoRemoval, last.title) : '');
     }
 
     function removeRow(key, row) {
         const title = rowTitle(key, row.index());
         const prefix = key + '.' + row[0].dataset.id + '.';
         const linked = rows('customisations').children().filter((_, item) => item.dataset.target.startsWith(prefix));
-        if (linked.length && !confirm('Remove ' + title + ' and its linked configuration additions (' + linked.length + ')?')) return;
+        if (linked.length && !confirm(format(messages.confirmRemoveLinked, title, linked.length))) return;
         // Detach until Save or Reload so Undo also restores unsaved fields and stored-secret choices.
         const entries = [row, ...linked.toArray().map(item => $(item))]
             .map(item => ({item, parent: item.parent(), index: item.index()}));
@@ -531,7 +554,7 @@ $(function () {
         if (key.includes('.')) updateBlocks([]);
         labelRows();
         changed();
-        feedback(title + ' removed. Undo is available until you save or reload.', 'warning');
+        feedback(format(messages.rowRemoved, title), 'warning');
         field('alloy-undo').trigger('focus');
     }
 
@@ -547,7 +570,7 @@ $(function () {
         if (row.parent()[0].dataset.rows.includes('.')) updateBlocks([]);
         labelRows();
         changed();
-        feedback(last.title + ' restored to the draft.');
+        feedback(format(messages.rowRestored, last.title));
         const input = row.find('[data-key]:enabled').first();
         focusControl(input.length ? input : field('general.mode'));
     });
@@ -558,7 +581,7 @@ $(function () {
             .attr({'data-id': id, 'aria-labelledby': prefix}).appendTo(rows(key));
         const heading = $('<div class="panel-heading clearfix">').appendTo(row);
         const body = $('<div class="panel-body">').appendTo(row);
-        const remove = $('<button type="button" class="btn btn-default pull-right" data-remove>Remove</button>');
+        const remove = $('<button type="button" class="btn btn-default pull-right" data-remove>').text(messages.removeRow);
         remove.on('click', () => removeRow(key, row));
         heading.append(remove, $('<h3 class="panel-title">').attr('id', prefix));
         function add(name, label, kind = 'text') {
@@ -571,23 +594,25 @@ $(function () {
         }
         if (key === 'metrics.targets' || key === 'logs.files') {
             if (key === 'metrics.targets') {
-                add('address', 'Scrape address (host:port)');
-                add('interval', 'Scrape interval (e.g. 30s, blank to use the metrics interval)')
-                    .attr('placeholder', 'Use metrics interval');
+                add('address', messages.scrapeAddressLabel);
+                add('interval', messages.scrapeIntervalLabel)
+                    .attr('placeholder', messages.useMetricsInterval);
             } else {
-                add('path', 'Absolute file path or glob');
+                add('path', messages.logPathLabel);
             }
-            add('labels', 'Labels (one name=value per line)', 'map');
+            add('labels', messages.labelsLabel, 'map');
         } else if (key === 'environment') {
-            add('name', 'Variable name');
-            add('scope', 'Export to', ['local', 'fleet', 'shared']);
-            add('value', 'Value', 'password');
+            add('name', messages.variableNameLabel);
+            add('scope', messages.exportScopeLabel, {
+                local: messages.scopeLocal, fleet: messages.scopeFleet, shared: messages.scopeShared
+            });
+            add('value', messages.valueLabel, 'password');
         } else if (key === 'arguments') {
-            const flag = add('flag', 'Option', Object.keys(saved.flags));
+            const flag = add('flag', messages.optionLabel, Object.keys(saved.flags));
             function valueEditor() {
                 body.find('[data-key=value]').closest('.form-group').remove();
                 const kind = saved.flags[flag.val()];
-                add('value', 'Value (' + kind + ')', kind);
+                add('value', format(messages.typedValue, kind), kind);
             }
             flag.on('change', () => {
                 data = {};
@@ -597,8 +622,8 @@ $(function () {
         } else {
             row.attr('data-target', data.target);
             body.append($('<code>'), ' ', $('<small class="text-muted">'));
-            add('order', 'Order', 'int').val(data.order ?? 0);
-            add('text', 'Additional configuration', 'body').attr('spellcheck', 'false');
+            add('order', messages.orderLabel, 'int').val(data.order ?? 0);
+            add('text', messages.additionalConfigLabel, 'body').attr('spellcheck', 'false');
         }
     }
 
@@ -628,7 +653,7 @@ $(function () {
 
     function integer(control) {
         if (!control.value.trim() || !Number.isSafeInteger(Number(control.value))) {
-            throw new FormError('Enter a whole number.', control);
+            throw new FormError(messages.wholeNumber, control);
         }
         return Number(control.value);
     }
@@ -670,22 +695,22 @@ $(function () {
 
     async function load() {
         const data = await ajaxGet(settings + 'get', {});
-        if (!data.alloy || data.version !== 1 || !Array.isArray(data.blocks)) throw new FormError('Unsupported settings response.');
+        if (!data.alloy || data.version !== 1 || !Array.isArray(data.blocks)) throw new FormError(messages.settingsUnsupported);
         if (!saved) field('alloy-setup').prop('open', data.revision === '0');
         saved = data;
         removed.length = 0;
         resetReview();
         root.find('.alloy-clear').remove();
         const choices = {
-            'general.mode': {fleet: 'Fleet', local: 'Local'},
+            'general.mode': {fleet: messages.modeFleet, local: messages.modeLocal},
             'general.stability': ['generally-available', 'public-preview', 'experimental'],
             'general.user': ['alloy', 'root'],
             'general.log_level': ['error', 'warn', 'info', 'debug'],
             'general.log_format': ['logfmt', 'json'],
-            'general.cert_ref': {'': 'No TLS', ...data.certificates},
-            'general.probe_cert_ref': {'': 'No client certificate', ...data.certificates},
-            'general.ca_ref': {'': 'No client authentication', ...data.authorities},
-            'fleet.ca_ref': {'': 'System trust store', ...data.authorities}
+            'general.cert_ref': {'': messages.noTls, ...data.certificates},
+            'general.probe_cert_ref': {'': messages.noClientCertificate, ...data.certificates},
+            'general.ca_ref': {'': messages.noClientAuthentication, ...data.authorities},
+            'fleet.ca_ref': {'': messages.systemTrustStore, ...data.authorities}
         };
         formFields.each(function () {
             const [section, name] = this.id.split('.');
@@ -704,11 +729,11 @@ $(function () {
             for (const [id, value] of Object.entries(values)) addRow(key, id, value);
         }
         labelRows();
-        field('alloy-trusted').text((data.trusted ? 'Saved trust confirmed. ' : 'Saved trust unconfirmed. ') +
-            'Saved variable names: ' + data.exposed.join(', '));
+        field('alloy-trusted').text(format(data.trusted ? messages.trustConfirmed : messages.trustUnconfirmed,
+            data.exposed.join(', ')));
         field('alloy-saved').text(saved.revision);
         dirty = false;
-        feedback('Loaded saved settings.');
+        feedback(messages.loadedSettings);
         updateBlocks(data.blocks);
         refresh();
     }
@@ -719,7 +744,7 @@ $(function () {
         const moveFocus = ['alloy-save', 'alloy-decision'].includes(document.activeElement?.id);
         field('alloy-decision').val('').prop('disabled', true);
         field('alloy-save').prop('disabled', true);
-        field('alloy-expiry').text('State decision expired or changed. Validate again and choose a new action before saving.');
+        field('alloy-expiry').text(messages.statePlanExpired);
         if (moveFocus) focusControl(field('alloy-validate'));
     }
 
@@ -729,8 +754,8 @@ $(function () {
         const remaining = planDeadline - Date.now();
         if (remaining <= 0) return expirePlan();
         field('alloy-expiry').text(remaining <= 60000
-            ? 'Less than a minute remains. Save now or validate again to refresh the state decision.'
-            : 'Choose an action and save by ' + new Date(planDeadline).toLocaleTimeString() + '.');
+            ? messages.statePlanMinute
+            : format(messages.statePlanByTime, new Date(planDeadline).toLocaleTimeString()));
         planTimer = setTimeout(checkPlan, remaining > 60000 ? remaining - 60000 : remaining);
     }
 
@@ -743,8 +768,8 @@ $(function () {
         if (plan) {
             planDeadline = Date.now() + 300000;
             checkPlan();
-            const choices = {'': 'Choose an action', fresh: 'Start with empty state'};
-            if (result.state_actions.includes('retain')) choices.retain = 'Keep state — destinations are unchanged';
+            const choices = {'': messages.chooseStateAction, fresh: messages.startEmptyState};
+            if (result.state_actions.includes('retain')) choices.retain = messages.keepState;
             options(field('alloy-decision'), choices);
             focusAfter = field('alloy-decision')[0];
             field('alloy-plan')[0].scrollIntoView({block: 'nearest'});
@@ -756,11 +781,11 @@ $(function () {
         if (general.mode !== 'fleet' || !general.enabled) return true;
         const result = await ajaxCall(settings + 'blocks', payload);
         const summary = [
-            'Endpoint: ' + fleet.url, 'Account: ' + fleet.username, 'Collector ID: ' + fleet.id,
-            'Certificate authority: ' + (field('fleet.ca_ref').find(':selected').text() || fleet.ca_ref),
-            'Operating system user: ' + general.user, 'Exposed variable names: ' + result.exposed.join(', '),
-            'Matching publishers may transmit any data this user can read, including exported secrets.',
-            general.user === 'root' ? 'Root includes privileged firewall files and devices.' : ''
+            format(messages.fleetEndpoint, fleet.url), format(messages.fleetAccount, fleet.username), format(messages.fleetCollector, fleet.id),
+            format(messages.fleetCa, field('fleet.ca_ref').find(':selected').text() || fleet.ca_ref),
+            format(messages.fleetOsUser, general.user), format(messages.fleetExposed, result.exposed.join(', ')),
+            messages.fleetReadWarning,
+            general.user === 'root' ? messages.fleetRootWarning : ''
         ].join('\n');
         const view = field('alloy-exposure');
         if (field('alloy-ack').prop('checked') && view.text() === summary) {
@@ -770,7 +795,7 @@ $(function () {
         field('alloy-ack').prop('checked', false);
         view.text(summary);
         field('alloy-trust').prop('hidden', false);
-        feedback('Review and acknowledge Fleet access before continuing.', 'warning');
+        feedback(messages.fleetAcknowledge, 'warning');
         focusAfter = field('alloy-ack')[0];
         field('alloy-trust')[0].scrollIntoView({block: 'nearest'});
         return false;
@@ -783,11 +808,11 @@ $(function () {
         if (save && plan) {
             request.state_plan = plan;
             request.state_action = field('alloy-decision').val();
-            if (!request.state_action) throw new FormError('Choose a state action before saving.', field('alloy-decision')[0]);
+            if (!request.state_action) throw new FormError(messages.chooseActionBeforeSave, field('alloy-decision')[0]);
         } else if (save) {
             request.plan_if_required = true;
         }
-        feedback(save ? 'Saving settings…' : 'Validating the draft…');
+        feedback(save ? messages.saving : messages.validatingDraft);
         let result;
         try {
             result = await ajaxCall(settings + (save ? 'set' : 'validate'), request);
@@ -809,21 +834,21 @@ $(function () {
             if (result.blocks) updateBlocks(result.blocks);
             reviewState(result);
             const checked = result.validated === true
-                ? 'Alloy validated the configuration. Delivery has not been checked.'
-                : result.validated === false ? 'Settings checked. Alloy is disabled, so runtime validation was skipped.'
-                : 'Settings checked. Runtime validation was not confirmed.';
-            feedback(checked + (plan ? ' Choose how to handle stored state, then save within five minutes.' : ''),
+                ? messages.validatedConfiguration
+                : result.validated === false ? messages.validationDisabled
+                : messages.validationUnconfirmed;
+            feedback(plan ? format(messages.statePlanPrompt, checked) : checked,
                 plan ? 'warning' : 'success');
             return;
         }
-        if (result.result !== 'saved') throw new FormError('Save was not confirmed.');
+        if (result.result !== 'saved') throw new FormError(messages.saveUnconfirmed);
         // A committed revision cannot be retried with the old form, even if refreshing fails.
         saved = null;
         root.find('input[type=password]').val('');
         dirty = false;
         await load();
-        feedback('Saved. ' + (payload.alloy.general.enabled ? '' : 'Alloy is disabled. Runtime validation was skipped. ') +
-            'Apply saved settings or reboot to activate the revision.', 'success');
+        feedback(payload.alloy.general.enabled ? messages.savedConfiguration
+            : messages.savedDisabled, 'success');
     }
 
     // A dropped connection must not leave the form disabled indefinitely. Aborting a request
@@ -839,17 +864,17 @@ $(function () {
 
     function showResult(action, job) {
         const phases = {
-            preflight: 'Preflight', validating: 'Validation', checking_space: 'Capacity check',
-            copying: 'Copying storage', moving: 'Updating storage', storage: 'Storage access',
-            activating: 'Activation', starting: 'Startup', stopping: 'Shutdown',
-            committing: 'Commit', recovering: 'Recovery'
+            preflight: messages.phasePreflight, validating: messages.phaseValidation, checking_space: messages.phaseCapacity,
+            copying: messages.phaseCopy, moving: messages.phaseMove, storage: messages.phaseStorage,
+            activating: messages.phaseActivate, starting: messages.phaseStartup, stopping: messages.phaseShutdown,
+            committing: messages.phaseCommit, recovering: messages.phaseRecover
         };
         const results = {
-            'failed-restored': 'The previous configuration was restored. Check the rejected revision before applying again.',
-            'failed-stopped': 'Alloy is stopped. Check the saved settings and recovery instructions.',
-            'failed-stopping': 'Alloy could not stop safely. Check the process and refresh status before continuing.',
-            conflict: 'The operation conflicted with another change. Refresh status before continuing.',
-            failed: 'The operation failed. Check service status and the system log.'
+            'failed-restored': messages.resultRestored,
+            'failed-stopped': messages.resultStopped,
+            'failed-stopping': messages.resultStopping,
+            conflict: messages.resultConflict,
+            failed: messages.resultFailed
         };
         const ok = job.result === 'succeeded';
         const phase = Object.hasOwn(phases, job.phase) ? phases[job.phase] + '. ' : '';
@@ -857,7 +882,8 @@ $(function () {
         const outcome = Object.hasOwn(results, job.result) ? results[job.result] : results.failed;
         const reason = phase + [hint, hint && job.result === 'conflict' ? '' : outcome].filter(Boolean).join(' ');
         field('alloy-operation').attr('class', ok ? 'text-success' : 'text-danger')
-            .text(action + ': ' + (ok ? 'succeeded' : reason));
+            .text(ok ? format(messages.operationSucceeded, actionNames[action])
+                : format(messages.operationFailed, actionNames[action], reason));
     }
 
     function refresh() {
@@ -890,27 +916,28 @@ $(function () {
             maintenance = !!state.maintenance;
             recoverable = state.recoverable === true && !maintenance;
             field('alloy-status').text([
-                'Process: ' + state.process, 'Ready: ' + (state.ready ? 'yes' : 'no'),
-                'Health: ' + state.health,
-                'Fleet: ' + (state.fleet === 'not-applicable' ? 'not applicable' : state.fleet),
-                'Delivery counters: ' + (state.delivery === 'loss-reported' ? 'loss reported' : state.delivery)
+                format(messages.statusPair, messages.statusProcess, statusLabel('process', state.process)),
+                format(messages.statusPair, messages.statusReady, state.ready ? messages.statusYes : messages.statusNo),
+                format(messages.statusPair, messages.statusHealth, statusLabel('health', state.health)),
+                format(messages.statusPair, messages.statusFleet, statusLabel('fleet', state.fleet)),
+                format(messages.statusPair, messages.statusDelivery, statusLabel('delivery', state.delivery))
             ].join(' · '));
             field('alloy-debug-help').prop('hidden', !state.live_debugging || !state.ready);
             field('alloy-saved').text(state.saved_revision);
-            field('alloy-active').text(state.active_revision || 'None');
+            field('alloy-active').text(state.active_revision || messages.revisionNone);
             const pending = [
-                state.saved_revision !== state.active_revision && 'Saved and active revisions differ.',
-                saved && state.saved_revision !== saved.revision && 'Settings changed elsewhere. Reload before editing.',
-                state.restore_required && !maintenance && !recoverable && 'Restore detected. Check settings and apply again.',
-                state.rejected_revision && 'Rejected revision: ' + state.rejected_revision,
-                state.process === 'orphaned' && 'Alloy lost its supervisor. Use Stop to clear the orphaned process before restarting.',
+                state.saved_revision !== state.active_revision && messages.pendingRevision,
+                saved && state.saved_revision !== saved.revision && messages.settingsChanged,
+                state.restore_required && !maintenance && !recoverable && messages.restoreDetected,
+                state.rejected_revision && format(messages.revisionRejected, state.rejected_revision),
+                state.process === 'orphaned' && messages.orphanedProcess,
                 state.maintenance === 'rollback-required'
-                    ? 'Package rollback requires an offline restore. Wait for package management to exit and follow the package recovery guide.'
-                    : state.maintenance && 'Package maintenance is in progress. Refresh status when it finishes.',
+                    ? messages.rollbackOffline
+                    : state.maintenance && messages.maintenanceInProgress,
                 recoverable && (state.recovery === 'committed'
-                    ? 'An operation committed but cleanup was interrupted. Recover to finish cleanup.'
-                    : 'An operation was interrupted. Recover to roll back using the service journal. Collection may be interrupted.'),
-                state.recovery && !recoverable && !state.maintenance && 'Service changes are in progress. Refresh status to check again.'
+                    ? messages.cleanupInterrupted
+                    : messages.operationInterrupted),
+                state.recovery && !recoverable && !state.maintenance && messages.serviceInProgress
             ].filter(Boolean).join(' ');
             if (field('alloy-pending').text() !== pending) field('alloy-pending').text(pending);
             if (current && state.operation?.id === current.id && state.operation.result && state.operation.result !== 'pending') {
@@ -927,33 +954,33 @@ $(function () {
             if (operation !== current) return;
             recoverable = false;
             field('alloy-debug-help').prop('hidden', true);
-            field('alloy-status').text('Status unavailable. Settings remain accessible.');
+            field('alloy-status').text(messages.statusUnavailable);
         }
         if (operation && !operation.unconfirmed && Date.now() < operation.deadline) {
             if (document.hidden) refreshPending = true;
             else poll = setTimeout(refresh, 2000);
         } else if (operation) {
             operation.unconfirmed = true;
-            field('alloy-operation').attr('class', 'text-warning').text(operation.action +
-                ' is unconfirmed. Use Refresh status to check the original request. It may still be running.');
+            field('alloy-operation').attr('class', 'text-warning').text(
+                format(messages.operationUnconfirmed, actionNames[operation.action]));
         }
         controls();
     }
 
     async function operate(action) {
         if (!saved || (operation && !operation.unconfirmed) || (action === 'recover' && !recoverable)) return;
-        if (dirty && action === 'moveStorage') throw new FormError('Save or reload before moving storage.');
-        if (operation && !confirm('The previous operation is unconfirmed. Stop tracking it and submit a new request?')) return;
-        if (action === 'apply' && dirty && !confirm('Apply the saved revision and leave your unsaved edits here?')) return;
-        if (action === 'recover' && !confirm('Recover the interrupted service operation? This finishes committed cleanup or rolls back an incomplete change and may interrupt collection.')) return;
+        if (dirty && action === 'moveStorage') throw new FormError(messages.moveNeedsSave);
+        if (operation && !confirm(messages.confirmNewRequest)) return;
+        if (action === 'apply' && dirty && !confirm(messages.confirmApply)) return;
+        if (action === 'recover' && !confirm(messages.confirmRecovery)) return;
         const id = uuid();
         const payload = {expected_revision: saved.revision, request_id: id};
         if (action === 'moveStorage') {
             payload.target = field('alloy-storage').val();
             if (!payload.target.startsWith('/')) {
-                throw new FormError('Enter the absolute path of an empty directory.', field('alloy-storage')[0]);
+                throw new FormError(messages.moveNeedsPath, field('alloy-storage')[0]);
             }
-            if (!confirm('Move storage and interrupt collection if the service is running?')) return;
+            if (!confirm(messages.confirmMove)) return;
         }
         let accepted = false;
         try {
@@ -964,7 +991,8 @@ $(function () {
         }
         operation = {id, action, deadline: Date.now() + 300000};
         field('alloy-operation').attr('class', 'text-info')
-            .text(action + (accepted ? ': pending' : ' response lost. Checking the original request…'));
+            .text(accepted ? format(messages.operationPending, actionNames[action])
+                : format(messages.operationResponseLost, actionNames[action]));
         refresh();
     }
 
@@ -994,7 +1022,7 @@ $(function () {
         labelRows();
         changed();
         const row = rows(key).children().last();
-        feedback(rowTitle(key, row.index()) + ' added to the draft.');
+        feedback(format(messages.rowAdded, rowTitle(key, row.index())));
         focusControl(row.find('[data-key]').first());
     });
     root.on('click', '[data-blocks]', function () {
@@ -1004,7 +1032,7 @@ $(function () {
             const customise = this.dataset.blocks && (document.activeElement === this || document.activeElement === document.body);
             root.find('a[href="#alloy-advanced"]').tab('show');
             if (customise) focusAfter = field('advanced.target')[0];
-            feedback(field('advanced.target').val() ? 'Choose a block to customise.' : 'Enable a source or destination first.');
+            feedback(field('advanced.target').val() ? messages.chooseBlock : messages.blockSourceNeeded);
         });
     });
     root.on('click', '[data-service]', function () {
@@ -1014,17 +1042,17 @@ $(function () {
     function preview(focus) {
         if (!saved) return;
         editing(async () => {
-            field('alloy-preview-status').text('Preparing redacted preview…');
+            field('alloy-preview-status').text(messages.preparingPreview);
             field('alloy-document').empty();
             let result;
             try {
                 result = await ajaxCall(settings + 'preview', candidate());
             } catch (error) {
-                field('alloy-preview-status').text('Preview unavailable. Review the settings message.');
+                field('alloy-preview-status').text(messages.previewUnavailable);
                 throw error;
             }
             field('alloy-document').text(result.preview);
-            field('alloy-preview-status').text('Preview updated. Credentials and custom bodies are omitted.');
+            field('alloy-preview-status').text(messages.previewUpdated);
             if (focus) focusAfter = field('alloy-document')[0];
         });
     }
@@ -1053,7 +1081,7 @@ $(function () {
     });
     field('alloy-validate').on('click', () => editing(() => submit(false)));
     field('alloy-reload').on('click', () => {
-        if (!dirty || confirm('Discard unsaved settings and load the saved revision?')) editing(load);
+        if (!dirty || confirm(messages.discardEdits)) editing(load);
     });
     editing(load);
 });

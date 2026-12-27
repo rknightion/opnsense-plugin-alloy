@@ -13,7 +13,7 @@ export default class Alloy extends BaseTableWidget {
         const state = await this.ajaxCall('/api/alloy/service/status');
         if (this.closed) return;
         if (typeof state?.process !== 'string') throw new Error('Alloy status unavailable');
-        const values = statusValues(state);
+        const values = statusValues(state, this.translations);
         // BaseTableWidget accepts HTML fragments. Escape both translations and displayed values.
         const escape = text => $('<span>').text(text).html();
         const rows = ['process', 'ready', 'health', 'mode', 'fleet', 'delivery', 'revisions']

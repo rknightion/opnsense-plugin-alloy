@@ -3,6 +3,7 @@
     <div class="alert alert-danger">{{ lang._('Alloy settings require a full administrator with write access.') }}</div>
 {% else %}
 <div id="alloy">
+    {{ partial("OPNsense/Alloy/messages", ['lang':lang]) }}
     <div class="content-box">
         <div class="content-box-main">
             <div class="pull-right">

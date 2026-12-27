@@ -388,7 +388,7 @@
             && element('general.stability').value === 'generally-available', 'Fresh defaults or blank secret');
         check(last().body.alloy.fleet.attributes['site=zone'] === 'west'
             && last().body.alloy.metrics.labels.job === 'first\nother=second', 'Map round trip changed an API value');
-        check(element('metrics.enabled').matches(':disabled') && element('alloy-status').textContent.includes('stopped'),
+        check(element('metrics.enabled').matches(':disabled') && element('alloy-status').textContent.includes('Process: Stopped'),
             'Fleet isolation or stopped-service editing');
         expectAccessible(!warnsOnLeave(), 'Clean form warns on leave');
         await onboarding();
@@ -475,7 +475,7 @@
             job.result = 'succeeded';
             if (action === 'stop') element('alloy-refresh').focus();
             else element('alloy-refresh').click();
-            await wait(() => result.textContent === action + ': succeeded', 'Status polling failed', 300);
+            await wait(() => result.textContent === control.textContent.trim() + ': succeeded', 'Status polling failed', 300);
             await idle();
             expectAccessible(document.activeElement === (action === 'stop' ? element('alloy-refresh') : result),
                 action + ' lost focus after polling');
@@ -593,6 +593,17 @@
         check(element('alloy-advanced').classList.contains('active') && document.activeElement === text
             && text.getAttribute('aria-invalid') === 'true' && text.selectionStart === text.value.indexOf('!')
             && /line 2, column 6/i.test(element('alloy-feedback').textContent), 'Block location missing');
+        // Reorder the location in a synthetic translation. Keep punctuation and markup literal.
+        const labels = element('alloy-messages')?.dataset;
+        check(labels?.syntaxPosition, 'Missing translated editor messages');
+        const original = labels.syntaxPosition;
+        labels.syntaxPosition = 'Spalte %{3} <b>"%{2}"</b> & %{1}';
+        await click(element('alloy-validate'));
+        const hint = element('alloy-hint');
+        check(hint.textContent.startsWith('Spalte 6 <b>"2"</b> & ') && !hint.children.length
+            && element('alloy-feedback').textContent === hint.textContent && !element('alloy-feedback').children.length
+            && text.selectionStart === text.value.indexOf('!'), 'Translated location changed text or field selection');
+        labels.syntaxPosition = original;
         edit(text, '// edited');
         check(!text.hasAttribute('aria-invalid'), 'Stale validation error');
         invalid = {message: 'SYNTHETIC', field: 'metrics.targets.' + targetId + '.address'};

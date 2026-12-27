@@ -1,5 +1,31 @@
 {# SPDX-License-Identifier: BSD-2-Clause #}
-<div id="alloy-status-page">
+<div id="alloy-status-page"
+     data-unknown="{{ lang._('Unknown') }}"
+     data-not-applicable="{{ lang._('Not applicable') }}"
+     data-yes="{{ lang._('Yes') }}"
+     data-no="{{ lang._('No') }}"
+     data-running="{{ lang._('Running') }}"
+     data-stopped="{{ lang._('Stopped') }}"
+     data-restart-loop="{{ lang._('Restart loop') }}"
+     data-orphaned="{{ lang._('Orphaned') }}"
+     data-healthy="{{ lang._('Healthy') }}"
+     data-unhealthy="{{ lang._('Unhealthy') }}"
+     data-local-mode="{{ lang._('Local') }}"
+     data-fleet-mode="{{ lang._('Fleet') }}"
+     data-loaded="{{ lang._('Loaded') }}"
+     data-failed="{{ lang._('Failed') }}"
+     data-activity="{{ lang._('Activity recorded') }}"
+     data-loss-reported="{{ lang._('Loss reported') }}"
+     data-none="{{ lang._('None') }}"
+     data-no-active-revision="{{ lang._('No active revision') }}"
+     data-revisions-match="{{ lang._('Revisions match') }}"
+     data-pending-changes="{{ lang._('Saved changes pending') }}"
+     data-offline-restore="{{ lang._('Offline package restore required') }}"
+     data-maintenance="{{ lang._('Package maintenance in progress') }}"
+     data-interrupted="{{ lang._('Interrupted operation needs attention') }}"
+     data-restored="{{ lang._('Restore detected') }}"
+     data-rejected="{{ lang._('Revision rejected') }}"
+     data-no-recovery="{{ lang._('No recovery reported') }}">
     <div class="content-box">
         <div class="content-box-main clearfix">
             <div class="btn-group pull-right">
@@ -8,11 +34,12 @@
                         data-pause="{{ lang._('Pause automatic refresh') }}"
                         data-resume="{{ lang._('Resume automatic refresh') }}">{{ lang._('Pause automatic refresh') }}</button>
             </div>
-            <p data-last-check data-updated="{{ lang._('Last checked') }}"
+            <p data-last-check data-updated="{{ lang._('Last checked %{1}') }}"
                data-unavailable="{{ lang._('Status unavailable. Check access and connectivity.') }}">{{ lang._('Loading Alloy status…') }}</p>
             <p role="status" aria-atomic="true" class="sr-only"
-               data-changed="{{ lang._('Alloy status changed.') }}"
-               data-recovered="{{ lang._('Alloy status is available again.') }}"></p>
+               data-changed="{{ lang._('Alloy status changed. %{1}') }}"
+               data-value-changed="{{ lang._('%{1}: %{2}') }}"
+               data-recovered="{{ lang._('Alloy status is available again. %{1}') }}"></p>
             <small id="alloy-status-polling" data-polling-state
                    data-enabled="{{ lang._('Read-only status refreshes every 30 seconds while this page is visible.') }}"
                    data-paused="{{ lang._('Automatic refresh is paused.') }}">{{ lang._('Read-only status refreshes every 30 seconds while this page is visible.') }}</small>

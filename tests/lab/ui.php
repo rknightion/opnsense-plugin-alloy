@@ -48,7 +48,16 @@ function portablePage(string $app): string
 {
     $view = file_get_contents("$app/views/OPNsense/Alloy/index.volt");
     $view = preg_replace('/^.*?{% else %}|{% endif %}.*$/s', '', $view);
-    $view = preg_replace("/{{ lang\._\('([^']+)'\) }}/", '$1', $view);
+    $view = str_replace(
+        "{{ partial(\"OPNsense/Alloy/messages\", ['lang':lang]) }}",
+        file_get_contents("$app/views/OPNsense/Alloy/messages.volt"),
+        $view
+    );
+    $view = preg_replace_callback(
+        "/{{ lang\._\('([^']+)'\) }}/",
+        static fn(array $match) => view_html_safe($match[1]),
+        $view
+    );
     $view = str_replace("{{ cache_safe('/ui/js/alloy.js') }}", '/ui/js/alloy.js', $view);
     return preg_replace_callback("/{{ partial\(.*?'fields':(\w+)Form, 'id':'(\w+)'.*?}}/", function ($match) use ($app) {
         $form = simplexml_load_file("$app/controllers/OPNsense/Alloy/forms/{$match[1]}.xml");

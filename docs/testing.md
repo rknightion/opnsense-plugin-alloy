@@ -6,6 +6,14 @@ with an OPNsense core checkout. CI uses the rules from 26.7.11 for the plugin
 directories `src/etc/inc` and `src/opnsense`. This check needs the external
 checkout and runs separately from `just check`.
 
+Run `just check-editor /path/to/core` to exercise the editor in headless Chrome.
+The second argument can specify a different Chrome executable. CI supplies
+the same core version for both checks. The page uses synthetic data and the
+core browser libraries with network requests disabled. It checks keyboard
+focus, validation, service actions and translated text with reordered values
+and literal markup. It uses portable XML controls. The native guest exercise
+below also tests the Volt templates and authenticated API.
+
 Run `just lab-telemetry` on the isolated guest with the packaged runtime. It starts its own short-lived collector and synthetic Fleet, metrics and log receivers on loopback. It verifies both writers and a successful Fleet fetch, then returns HTTP 503 and checks the failure counter and retained fetch timestamp. The authenticated API check exercises a separate status-only principal.
 
 Run `just check` with PHP 8.5, Node.js, just, ShellCheck and GNU tar. On macOS and FreeBSD, install GNU tar as `gtar`. The portable checks cover committed whitespace, conflict markers, every tracked XML and JSON file, shell scripts, package hooks, access rules, service defaults and secret updates. They also build the three release archives from synthetic packages, inspect their contents and checksums, and reject a changed package.
