@@ -7,7 +7,8 @@ reader: operator
 # Upgrade and recover the Alloy packages
 
 Use one `pkg` transaction for the plugin and its matching runtime. Retain the
-installed pair before upgrading.
+installed pair before upgrading. The procedure below was tested from
+revision 4 to revision 5 with Alloy running and with it disabled.
 
 ## Prepare for a pause in collection
 
@@ -91,9 +92,10 @@ version suffixes and the installed files before continuing.
 If you installed from local files, [set up trust for the feed](distribution.md#verify-and-install-the-trust-files)
 first. [Refresh and check the signed catalogue](distribution.md#check-the-signed-catalogue)
 before every upgrade. Stop if either version differs from the release you
-intend to install. Replace `<release-tag>` and `<manifest-sha256>` below with
-the matching [release](https://github.com/rknightion/opnsense-plugin-alloy/releases)
-tag and its independently verified manifest digest.
+intend to install. The commands below use
+[v1.0.0_5](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_5).
+For another release, change the tag, both filenames and the independently
+verified manifest digest together.
 
 Run the blocks in order in the same root `sh` shell. The first fetches both
 packages through the signed catalogue and places the release manifest beside
@@ -106,15 +108,15 @@ work=$(mktemp -d /root/alloy-upgrade.XXXXXX)
     umask 077
     cd "${work:?}"
     repos=/usr/local/etc/pkg/alloy-repos
-    release='https://github.com/rknightion/opnsense-plugin-alloy/releases/download/<release-tag>'
+    release=https://github.com/rknightion/opnsense-plugin-alloy/releases/download/v1.0.0_5
     mkdir cache
     pkg -R "$repos" -o PKG_CACHEDIR="$work/cache" fetch -U -y -r Alloy \
         -o "$work/target" alloy-runtime os-alloy
     cd target/All
     fetch "$release/manifest.json"
-    digest='<manifest-sha256>'
+    digest=6a2e2544783ad544106d958288d12d3466583c11f6e2782214d9f234910ef563
     test "$(sha256 -q manifest.json)" = "$digest"
-    sha256 alloy-runtime-*.pkg os-alloy-*.pkg
+    sha256 alloy-runtime-1.23.0_5.pkg os-alloy-1.0.0_5.pkg
     echo "Staged in $work/target/All"
 )
 ```
@@ -153,8 +155,14 @@ ID as `ALLOY_PLAN_ID` and both private paths to one `pkg install -U -y` process.
 It installs without a further prompt. Using the private copies keeps a later
 feed update from changing the selected files.
 
+Run this command directly. On FreeBSD, the default
+[`timeout` command](https://man.freebsd.org/cgi/man.cgi?query=timeout&sektion=1)
+can keep waiting for services started by the package hooks and stop them
+when its timer expires, even after `pkg` has finished. If you lose the shell,
+[check the result](#check-the-result) before retrying.
+
 ```sh
-php -r '
+php -d log_errors=0 -d display_errors=stderr -r '
 $plan = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
 if ($plan["expires"] < time()) {
     fwrite(STDERR, "Plan expired\n");
@@ -200,10 +208,23 @@ A legacy handover has its own [migration recovery procedure](migration.md).
 If only one package changed, the worker can leave Alloy stopped with
 `rollback-required`. Wait for `pkg` and any maintenance worker to finish.
 Check the maintenance record privately, even if the WebGUI is unavailable.
+The PHP options send command errors to your terminal and keep one-off
+diagnostics out of OPNsense crash reports. They apply only to this invocation.
 
 ```sh
-php -r '
-$m = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
+php -d log_errors=0 -d display_errors=stderr -r '
+if (!is_file($argv[1])) {
+    fwrite(STDERR, "No maintenance record found. Check the upgrade result first.\n");
+    exit(1);
+}
+$m = json_decode(file_get_contents($argv[1]), true);
+if (!in_array($m["phase"] ?? null, ["upgrading", "rollback-required", "restoring"], true)
+    || !is_string($m["id"] ?? null) || !preg_match("/^[0-9a-f]{32}$/D", $m["id"])
+    || ($m["backup"] ?? null) !== "/var/db/alloy-plugin/private/recovery/" . $m["id"]
+    || (array_key_exists("started", $m) && !is_array($m["started"]))) {
+    fwrite(STDERR, "Incomplete maintenance record. Preserve it and check the backup.\n");
+    exit(1);
+}
 printf("%s %s %s started=%d\n", $m["phase"], $m["id"], $m["backup"], count($m["started"] ?? []));
 ' /var/db/alloy-plugin/private/maintenance.json
 ```

@@ -1,8 +1,41 @@
 # Appliance qualification log
 
-The following tests ran on 26 December 2026. Each result applies to the precise package pair listed.
+The following tests ran on 26 and 27 December 2026. Each result applies to the precise package pair listed.
 
 The disposable guests ran OPNsense 26.7.11p3, FreeBSD 15.1-RELEASE-p8 amd64 and PHP 8.5.14. Offline tests used synthetic identities, loopback HTTPS and local receivers. The connected guest could reach only the test endpoints and signed package feed. The 1.23.0 runtime was Grafana's FreeBSD amd64 release. The [runtime pin](../packaging/upstream.json) records the upstream commit, archive, binary and licence digests.
+
+## Public release [v1.0.0_5](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_5)
+
+[Source](https://github.com/rknightion/opnsense-plugin-alloy/commit/0b4b8fafcc9ec52d619c4823f2e6a6ffd40b941d) · [Version](https://github.com/rknightion/opnsense-plugin-alloy/pull/44) · [Staging fix](https://github.com/rknightion/opnsense-plugin-alloy/pull/46) · [Candidate](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/52085312973) · [Publication](https://github.com/rknightion/opnsense-plugin-alloy/actions/runs/52089078344)
+
+Manifest SHA-256 `6a2e2544783ad544106d958288d12d3466583c11f6e2782214d9f234910ef563`
+
+| Package | Bytes | SHA-256 |
+| --- | ---: | --- |
+| alloy-runtime-1.23.0_5.pkg | 95844880 | 925bd67a253e36170b671e7e8e78e3e4a55a8a91b1ed7c520385e59670acc9c4 |
+| os-alloy-1.0.0_5.pkg | 75030 | eecb766a34e4198f86335a5a00edb72ecc4f9949b8be9443d324c579e38d6001 |
+
+The fresh installation left Alloy disabled. Both package checksums and file ownership checks passed. A local receiver decoded the labelled Prometheus sample and matching Loki entry. Fleet mode suppressed the local inputs. A simulated HTTP 503 preserved the last successful Fleet fetch time.
+
+Two checks on the second log row distinguished an unmatched path from a file the service account could not read. Neither check changed saved settings. The authenticated editor saved public preview and live debugging, verified masked fields and restored the fixture. The status-only account could read diagnostics and could not edit settings.
+
+The collector recovered from interruptions at all five activation phases. Guided recovery returned success for an interrupted journal without a request ID. Committed cleanup, orphan recovery and both shutdown paths passed.
+
+Chromium exercised the settings page rendered by OPNsense. Keyboard checks covered all six service actions, both **Customise** buttons, **Refresh status**, validation and deliberate focus changes during a request. The browser exposed persistent, polite status regions for both the pending revision and missing fields. An unchanged refresh did not rewrite the pending text. On the read-only Status page, pause and resume, manual checks and focus preservation passed. These checks covered the browser accessibility tree. They did not measure screen reader speech.
+
+After reboot, the service was ready and the saved and active revisions matched. Restoring earlier settings blocked a stale restart and recovered the expected configuration on the original storage. The direct and supervised migration tests confirmed a labelled metric before handover, after plugin activation and after rollback. The supervised fixture used a separate filesystem, verified independent metrics and log writers and delivered a new scrape after a cold start during a simulated Fleet outage.
+
+Installing only the new runtime over revision 4 held the service stopped for rollback. The retained helper restored the previous pair, configuration and queue. A subsequent full upgrade preserved the running collector’s settings, revisions, user and queue inode. Both package checks passed. The retained recovery copy matched the stopped snapshot.
+
+A move to an 8 MiB volume returned `insufficient_space` during `checking_space` without stopping Alloy. The service log held one corresponding entry. A move to a fresh target succeeded and preserved the old queue separately.
+
+A failed backup in the first package hook left Alloy stopped. Retrying the hook refused replacement and left the maintenance record unchanged. The installed `abort-backup` command released the unstarted upgrade, preserved the partial snapshot and left the collector stopped. A manual start restored the healthy service. Removing both packages preserved the settings and both storage directories.
+
+On a separate fresh installation of revision 4, upgrading both files left Alloy disabled with no active revision. After another boot the service was still stopped, both file checks passed and no maintenance record remained.
+
+The installed recovery commands returned usage and identified a missing directory on stderr. The editor’s saved block list matched an explicit draft review for all 15 choices. A browser check could read the initial status too soon. A delayed response reproduced this, then passed once the test waited for the status to render. Two more normal runs passed with that change. The test rejected any extra draft submission during page load.
+
+All seven release downloads passed GitHub attestation checks against the publication workflow, main branch and tagged source. The migration guide’s workstation commands verified the archive, manifest and checksums. The live feed matched all six files in the signed catalogue archive. A fresh client rejected an unrelated fingerprint and saw no packages. With the pinned fingerprint it found exactly the two expected packages, installed matching bytes and left the service disabled.
 
 ## Public release [v1.0.0_4](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_4)
 
