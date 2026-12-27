@@ -26,11 +26,11 @@ jobs:
         with:
           php-version: '8.5'
           coverage: none
-      - uses: rknightion/.github/.github/actions/setup-just@2a7445a6d28b0e02e7cc315ec42d1e670746f35e # v1.68.0
+      - uses: rknightion/.github/.github/actions/setup-just@3d77032df47706a708540206e0ed9b9fabe2661a # v1.68.1
       - run: just check
 
   secrets:
-    uses: rknightion/.github/.github/workflows/secret-scan.yml@2a7445a6d28b0e02e7cc315ec42d1e670746f35e # v1.68.0
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@3d77032df47706a708540206e0ed9b9fabe2661a # v1.68.1
 
   native:
     name: FreeBSD 15.1 amd64
