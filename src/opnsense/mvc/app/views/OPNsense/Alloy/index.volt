@@ -59,6 +59,7 @@
                 {{ partial("layout_partials/base_form", ['fields':generalForm, 'id':'frm_alloy_general']) }}
                 <details class="content-box-main">
                     <summary>{{ lang._('Move storage') }}</summary>
+                    <p id="alloy-move-disabled" class="text-info" hidden>{{ lang._('Enable Alloy, save the settings and apply them before moving storage.') }}</p>
                     <p>{{ lang._('Move saved state to an empty directory. This may interrupt collection. Save any pending edits first.') }}</p>
                     <label>{{ lang._('New absolute path') }} <input id="alloy-storage" class="form-control"></label>
                     <button type="button" data-service="moveStorage" class="btn btn-default">{{ lang._('Move storage') }}</button>

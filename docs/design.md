@@ -215,6 +215,8 @@ Start after filesystems and networking; do not delay firewall boot waiting for G
 
 ### Recovery and state selection
 
+Move storage uses the saved configuration. When that configuration disables Alloy, the editor disables the action and explains how to enable, save and apply first. The backend still checks the active generation, saved state and destination when a move is requested.
+
 All launch routes check the same state. Disabled Apply commits a disabled revision with no launchable generation. Start and Restart return a conflict until an enabled Apply or normal boot. Stop is temporary. Manual Start and Restart use only the eligible active revision. A detected restore invalidates old launch authority. On normal boot or restore validate the saved revision, including dependencies and enrolment acknowledgement. A disabled or invalid restore stays stopped. Explicit Apply of corrected settings clears a restore failure.
 
 | Durable state on recovery | Action before normal boot logic |
