@@ -110,6 +110,8 @@ The checked evidence establishes checksums but not an independent detached signa
 
 ### Package upgrades
 
+The standalone recovery tool keeps plan JSON on stdout and reports the blocking package manager, collector or supervisor on stderr. Its help is available before loading private state. The configd contract exposes only `validate`, `enqueue` and `status`. Start, stop and restart go through the service queue.
+
 The first pre-hook records maintenance before it stops Alloy. It authorises the first replacement only after the stopped backup has a complete receipt. A second hook must find both a started package and that receipt. If the first hook fails or is interrupted before authorising replacement, the installer stays blocked while the maintenance marker remains, even if the backup completed. With the collector and package manager idle, the recovery CLI can [release an unstarted upgrade](upgrade.md#release-an-unstarted-upgrade) after checking the operation ID and installed pair. It preserves the original data and backup files.
 
 Firmware and the automation adapter use the same maintenance procedure. Pin the active generation, its inputs and running state. Check the new binary against **active** inputs, independently reporting any pending revision that will need editing before Apply or boot. An upgrade never selects an unapplied destination or starts a disabled, unconfigured or temporarily stopped collector. Preserve the old account and certificates for that generation until recovery completes.
