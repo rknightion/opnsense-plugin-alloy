@@ -78,4 +78,6 @@ On the disposable guest, run `just lab-page > /tmp/alloy-ui.html` and transfer o
 
 To check a real save, stop Alloy after the isolated acceptance exercise. Use the native page and the same commit in the guest. Run `just lab-browser /path/to/chrome /path/to/alloy-ui.html /path/to/transport`. The executable transport accepts one argument and must run `php -d allow_url_fopen=1 tests/lab/browser.php --disposable-guest "$1"` in the guest checkout. Pass the argument literally. Return the guest's JSON stdout and exit status. Keep all NICs disconnected and use a hypervisor guest channel. Do not log the request or response.
 
+The editor can unlock while the status panel is still loading. The test waits for the status read to finish before checking the stopped state. It compares the saved block list with an independent API request and rejects a redundant block request from the browser.
+
 The browser changes stability and live debugging, then checks the new revision and masked fields. A temporary guest account calls the authenticated WebGUI API over verified loopback HTTPS. The test restores the original synthetic settings and removes temporary accounts. This tests the form, validation, save and readback. It does not test the interactive WebGUI sign-in flow.
