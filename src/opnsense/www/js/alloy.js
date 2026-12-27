@@ -665,7 +665,7 @@ $(function () {
 
     async function load() {
         const data = await ajaxGet(settings + 'get', {});
-        if (!data.alloy || data.version !== 1) throw new FormError('Unsupported settings response.');
+        if (!data.alloy || data.version !== 1 || !Array.isArray(data.blocks)) throw new FormError('Unsupported settings response.');
         if (!saved) field('alloy-setup').prop('open', data.revision === '0');
         saved = data;
         removed.length = 0;
@@ -704,10 +704,8 @@ $(function () {
         field('alloy-saved').text(saved.revision);
         dirty = false;
         feedback('Loaded saved settings.');
-        updateBlocks([]);
+        updateBlocks(data.blocks);
         refresh();
-        const result = await ajaxCall(settings + 'blocks', candidate());
-        updateBlocks(result.blocks);
     }
 
     function expirePlan() {

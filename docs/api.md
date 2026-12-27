@@ -25,13 +25,17 @@ Send JSON objects with `Content-Type: application/json` on POST. Use JSON boolea
 
 | Method and path | Result |
 | --- | --- |
-| `GET /api/alloy/settings/get` | Returns the current saved model and its revision. |
+| `GET /api/alloy/settings/get` | Returns the saved model, its revision and the block list for that revision. |
 | `POST /api/alloy/settings/blocks` | Lists available blocks and exported variable names for the draft. |
 | `POST /api/alloy/settings/preview` | Returns a preview without managed credentials or custom bodies. |
 | `POST /api/alloy/settings/validate` | Checks the draft and returns `validated` plus any required state decision. |
 | `POST /api/alloy/settings/set` | Saves a revision or requests a state decision. Activation is separate. |
 
-The GET response contains `version` (currently `1`), `revision`, `alloy`, `is_set`, `flags`, `certificates`, `authorities`, `trusted` and `exposed`. Treat `revision` as an opaque string. A fresh installation has revision `"0"`. The `alloy` object contains saved values, including inactive sections and editable custom text.
+The GET response contains `version` (currently `1`), `revision`, `alloy`, `is_set`, `flags`, `certificates`, `authorities`, `trusted`, `blocks` and `exposed`. Treat `revision` as an opaque string. A fresh installation has revision `"0"`. The `alloy` object contains saved values, including inactive sections and editable custom text.
+
+From revision 5, `blocks` is an array of target names for the saved settings. Use these names to populate the block selector on load. After editing, request `settings/blocks` with the current draft to refresh that list.
+
+Certificate validation can identify the server certificate (`general.cert_ref`), client authority (`general.ca_ref`) or readiness certificate (`general.probe_cert_ref`) in the error's `field`. A generic `certificate` error means lookup failed without identifying a field. Check that the selected certificates and authorities still exist.
 
 Use certificate and authority reference IDs from this response for [listener settings](settings.md#logging-and-http-server). A client authority in `general.ca_ref` requires both `general.cert_ref` and a separate `general.probe_cert_ref`. The plugin pins the server certificate for probes and keeps the probe key in its root-only private directory. Running Alloy as root also gives the collector access to that directory.
 

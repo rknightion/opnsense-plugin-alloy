@@ -134,6 +134,8 @@ Official catalogue compatibility requires BSD-2-Clause original plugin code, a s
 
 ## Configuration model and UI
 
+One settings read supplies both the editable model and the saved render's block names. The editor requests a fresh block list for draft changes. The validator carries a fixed set of certificate error codes back to the settings controller so it can focus the relevant field without returning certificate contents or validator output.
+
 Model version starts at 1.0.0. Sections are `general`, `fleet`, `metrics`, `logs`, `environment`, `arguments` and `customisations`; row collections use UUID keys. An internal saved revision UUID changes only on a successful save. Every settings mutation and Apply carries its expected revision; stale edits return conflict instead of overwriting newer settings. Backend validation also records the canonical subtree digest, installed executable digest and certificate-reference digests, so an external restore or package/certificate change cannot reuse stale validation evidence. These private digests do not expose secret values to API clients.
 
 | UI section | First-class settings |

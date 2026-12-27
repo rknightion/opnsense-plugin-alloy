@@ -50,7 +50,7 @@
         if (route === 'settings/get') {
             // A completed storage move reloads settings and starts a new status read.
             if (job?.result === 'succeeded') job = null;
-            return copy(saved);
+            return copy({...saved, blocks: fixture[saved.alloy.general.mode]});
         }
         if (route === 'service/status') {
             if (job) check(body.request_id === job.id, 'Wrong operation ID after ' + requests.at(-2)?.route);
@@ -364,6 +364,14 @@
 
     async function exercise() {
         await idle();
+        const settingsRequests = () => requests.filter(request => request.route.startsWith('settings/'));
+        check(settingsRequests().length === 1 && settingsRequests()[0].route === 'settings/get',
+            'Editor made a second settings request before unlocking');
+        const blockOptions = () => Array.from(element('advanced.target').options, option => option.value);
+        check(fixture.fleet.length && fixture.fleet.every(key => blockOptions().includes(key)),
+            'Saved Fleet block choices missing on load');
+        // Explicit requests still submit the draft, including typed fields and maps.
+        await click(query('[data-blocks=""]'));
         check(last().route === 'settings/blocks' && last().body.expected_revision === '0'
             && !('token' in last().body.alloy.fleet) && !element('general.enabled').checked
             && element('general.mode').value === 'fleet' && element('general.port').value === '12345'
@@ -407,6 +415,8 @@
         await expiry();
         edit(element('alloy-decision'), 'fresh');
         await click(element('alloy-save'));
+        check(settingsRequests().at(-1).route === 'settings/get', 'Fleet reload sent the draft again');
+        await click(query('[data-blocks=""]'));
         check(element('fleet.token').type === 'password' && element('fleet.token').value === ''
             && !('token' in last().body.alloy.fleet) && !job, 'Save applied the service or retained the typed token');
 
@@ -546,6 +556,9 @@
         await click(element('alloy-save'));
         check(!element('general.enabled').checked && element('alloy-saved').textContent === saved.revision
             && saved.revision.startsWith('2222'), 'Disabled settings not saved');
+        check(settingsRequests().at(-1).route === 'settings/get' && blockOptions().includes('local.additional'),
+            'Saved local block choices needed another request after save');
+        await click(query('[data-blocks=""]'));
         const after = last().body.alloy;
         check(last().route === 'settings/blocks' && !('interval' in after.metrics.targets[targetId])
             && after.customisations[blockId].order === 0, 'Missing API row defaults');

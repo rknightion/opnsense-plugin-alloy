@@ -16,6 +16,10 @@ final class Candidates
     public const BINARY = '/usr/local/bin/alloy';
     public const SCRIPTS = '/usr/local/opnsense/scripts/OPNsense/Alloy';
 
+    private const CERTIFICATE_ERRORS = [
+        'general.cert_ref', 'general.ca_ref', 'general.probe_cert_ref', 'certificate',
+    ];
+
     public static function check(bool $ok): void
     {
         if (!$ok) {
@@ -214,7 +218,7 @@ final class Candidates
             $location = Renderer::locate($model, (int)$match[1], (int)$match[2]);
             throw new ValidationError('invalid_configuration', $location);
         }
-        if (in_array($result, ['invalid_configuration', 'unreadable_source'], true)) {
+        if (in_array($result, ['invalid_configuration', 'unreadable_source', ...self::CERTIFICATE_ERRORS], true)) {
             throw new InvalidArgumentException($result);
         }
         self::check($result === 'valid');
@@ -233,6 +237,9 @@ final class Candidates
             self::validateGeneration($id, $position);
             return 'valid';
         } catch (InvalidArgumentException $e) {
+            if (in_array($e->getMessage(), self::CERTIFICATE_ERRORS, true)) {
+                return $e->getMessage();
+            }
             $reason = in_array($e->getMessage(), ['unmatched_source', 'unreadable_source'], true)
                 ? $e->getMessage() : 'invalid_configuration';
             return $reason . ($position ?? '');

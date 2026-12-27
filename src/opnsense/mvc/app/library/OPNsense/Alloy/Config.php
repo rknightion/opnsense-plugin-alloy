@@ -159,13 +159,15 @@ final class Config
     {
         $snapshot = self::snapshot();
         [$model, $private] = Settings::split($snapshot['alloy']);
-        $names = array_keys(Renderer::render($snapshot['alloy'], false)['environment']);
+        $render = Renderer::render($snapshot['alloy'], false);
+        $names = array_keys($render['environment']);
         $trusted = $model['general']['mode'] === 'fleet' && Settings::trust($model, $names) === $model['fleet']['trust'];
         unset($model['fleet']['trust']);
         $response = [
             'version' => 1, 'revision' => $snapshot['revision'], 'alloy' => $model,
             'is_set' => array_map(fn($value) => $value !== '', $private),
             'flags' => Catalogue::flags(), 'trusted' => $trusted, 'exposed' => $names,
+            'blocks' => $render['blocks'],
         ];
         $config = Core::getInstance()->object();
         foreach (['cert' => 'certificates', 'ca' => 'authorities'] as $kind => $field) {
