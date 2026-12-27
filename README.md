@@ -40,3 +40,11 @@ The separate `os-alloy` package adds the [settings API](docs/api.md) and
 [service controls](docs/operations.md).
 The plugin uses the [BSD 2-Clause licence](LICENSE). The separately packaged
 Alloy runtime retains its upstream licence.
+
+## Support
+
+For help with this independent plugin, [check the troubleshooting guide](https://m7kni.io/opnsense-plugin-alloy/troubleshooting/)
+or [report a problem here](https://github.com/rknightion/opnsense-plugin-alloy/issues/new?template=bug_report.yml).
+Keep configuration files and private data out of public issues. Use the
+[security policy](https://github.com/rknightion/opnsense-plugin-alloy/security/policy)
+for private reports.

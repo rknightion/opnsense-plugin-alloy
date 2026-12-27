@@ -1,0 +1,54 @@
+---
+name: Report an Alloy plugin problem
+description: Report a problem with Grafana Alloy on OPNsense.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. For security concerns, use the
+        [private reporting process][1]. Keep credentials, configuration files,
+        custom blocks, raw logs, telemetry, hostnames, addresses and account
+        identifiers out of the report. See the [troubleshooting guide][2].
+
+        [1]: https://github.com/rknightion/opnsense-plugin-alloy/security/policy
+        [2]: https://m7kni.io/opnsense-plugin-alloy/troubleshooting/
+  - type: textarea
+    id: versions
+    attributes:
+      label: OPNsense and both package versions
+      description: |
+        Use System → Firmware or run `opnsense-version` and
+        `pkg query '%n %v' os-alloy alloy-runtime`. Keep the revision suffixes.
+        If installation failed, say which packages are missing.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Configuration mode
+      options:
+        - Fleet Management
+        - Local pipelines
+        - Not configured or unknown
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: What did you do, and what did you expect?
+      description: |
+        Give the page name or command and the shortest steps that reproduce it.
+        For upgrades and migrations, give the last working version and how
+        you installed it.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened instead?
+      description: |
+        Include the action, result, phase and reason if shown. Say whether Alloy
+        was running and ready. Use synthetic examples and redact any error text.
+    validations:
+      required: true

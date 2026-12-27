@@ -105,3 +105,18 @@ After an interrupted first allocation, recover and explicitly apply the intended
 Record the package versions, operation time and result, revision IDs, process state, counter changes and the last confirmed receipt time. The native viewer uses the `alloy` program tag and the firewall's log retention settings. Restrict access and set finite retention.
 
 Logs and live telemetry can contain private data. Share only the relevant redacted error. Keep `config.xml`, its backups, custom text, raw telemetry and the contents of `/var/db/alloy-plugin` private.
+
+## Report a plugin problem
+
+Use the [Alloy plugin issue form](https://github.com/rknightion/opnsense-plugin-alloy/issues/new?template=bug_report.yml).
+Include the steps, expected behaviour, actual result and whether you used Fleet or Local mode.
+For an upgrade, give the last working version and the installation method.
+These read-only commands show the firmware and both package versions.
+
+```sh
+opnsense-version
+pkg query '%n %v' os-alloy alloy-runtime
+```
+
+Keep revision suffixes in the report. If installation failed, say which package is missing.
+For a security concern, follow the [private reporting instructions](https://github.com/rknightion/opnsense-plugin-alloy/security/policy).
