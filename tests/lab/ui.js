@@ -364,6 +364,16 @@
 
     async function exercise() {
         await idle();
+        const moveDisabled = () => {
+            const button = query('[data-service="moveStorage"]');
+            const help = element('alloy-move-disabled');
+            check(button.disabled && help && !help.hidden && /enable alloy.*save.*apply/i.test(help.textContent)
+                && button.getAttribute('aria-describedby') === help.id, 'Disabled move needs enable, save and apply guidance');
+            const count = requests.length;
+            button.click();
+            check(requests.length === count, 'Disabled move sent a service request');
+        };
+        moveDisabled();
         const settingsRequests = () => requests.filter(request => request.route.startsWith('settings/'));
         check(settingsRequests().length === 1 && settingsRequests()[0].route === 'settings/get',
             'Editor made a second settings request before unlocking');
@@ -446,6 +456,8 @@
         const storage = element('alloy-storage');
         storage.closest('details').open = true;
         const move = query('[data-service="moveStorage"]');
+        check(!move.disabled && element('alloy-move-disabled').hidden && !move.hasAttribute('aria-describedby'),
+            'Move remained blocked with an enabled saved configuration');
         edit(storage, 'relative');
         move.focus();
         await click(move);
@@ -556,6 +568,7 @@
         await click(element('alloy-save'));
         check(!element('general.enabled').checked && element('alloy-saved').textContent === saved.revision
             && saved.revision.startsWith('2222'), 'Disabled settings not saved');
+        moveDisabled();
         check(settingsRequests().at(-1).route === 'settings/get' && blockOptions().includes('local.additional'),
             'Saved local block choices needed another request after save');
         await click(query('[data-blocks=""]'));

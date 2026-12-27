@@ -89,7 +89,7 @@ Choose **Storage directory** before first use. For existing state, use **Move st
 
 The target needs room for the queue plus a reserve of **5% of its size or 16 MiB, whichever is larger**. The plugin measures the live queue before stopping Alloy. It checks again after the stop because new data may have arrived. A reserve cannot guarantee that a copy will fit on every filesystem.
 
-1. Check that Alloy is enabled and has an active configuration. Resolve pending destination changes first. Review all saved changes because the move applies the saved configuration with a new storage path.
+1. Check that Alloy is enabled and has an active configuration. If the saved configuration disables Alloy, **Move storage** is unavailable. Enable Alloy, save the settings and apply them before moving storage. Resolve pending destination changes first. Review all saved changes because the move applies the saved configuration with a new storage path.
 2. Choose a separate, empty directory or a new path under an existing parent. Neither storage path can contain the other. Keep the new root and its parent root-owned, without symbolic links or write access for group or others.
 3. On **Service**, expand **Move storage**. Enter the **New absolute path** and select **Move storage**. The plugin checks the copy, assigns it to the saved service account and records a new revision.
 4. Check the new path and revisions. A previously running collector should resume delivery. A stopped collector should stay stopped. If the move was interrupted, [recover it](troubleshooting.md#recover-an-interrupted-operation) before editing settings.

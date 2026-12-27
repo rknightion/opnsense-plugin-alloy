@@ -313,6 +313,11 @@ $(function () {
         if (maintenance || recoverable) {
             root.find('[data-service]').not('[data-service="stop"]').prop('disabled', true);
         }
+        const moveDisabled = saved?.alloy.general.enabled === false;
+        field('alloy-move-disabled').prop('hidden', !moveDisabled);
+        const move = root.find('[data-service="moveStorage"]');
+        if (moveDisabled) move.prop('disabled', true).attr('aria-describedby', 'alloy-move-disabled');
+        else move.removeAttr('aria-describedby');
         root.find('[data-service="recover"]').prop('hidden', !recoverable).prop('disabled', locked || !recoverable);
         field('alloy-reload').prop('disabled', busy);
         root.find('[data-mode]').each(function () {
