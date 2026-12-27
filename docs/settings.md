@@ -8,10 +8,12 @@ reader: operator
 
 Open **Services → Grafana Alloy → Settings** to edit these fields. The tables pair each label with its [API key](api.md) and the plugin's initial value.
 
-Settings feedback, Status values and dashboard messages use the OPNsense
-interface language where a translation is available. Other messages appear
-in English. Changing language leaves API keys, Alloy configuration, service
-options and your own labels unchanged.
+In `os-alloy 1.0.0_5`, dynamic messages appear in English. Builds that include
+the [interface translation update](https://github.com/rknightion/opnsense-plugin-alloy/pull/89)
+use the OPNsense language for settings feedback, Status values and dashboard
+messages where a translation is available. Other messages stay in English.
+Changing language leaves API keys, Alloy configuration, service options
+and your own labels unchanged.
 
 Use [Fleet Management](fleet.md) or [Local pipelines](local.md) for first setup. Changing mode retains inactive fields. The [service controls](operations.md) apply the saved revision.
 
