@@ -25,7 +25,8 @@ function exercise(id) {
     const field = key => document.getElementById(key);
     const finish = result => fetch('/' + result, {method: 'POST', headers: {'X-Alloy-Test': id}});
     const wait = async () => {
-        while (field('alloy-editor').disabled || $.active) {
+        // The editor can unlock before the status promise renders its result.
+        while (field('alloy-editor').disabled || $.active || field('alloy-refresh').getAttribute('aria-disabled') === 'true') {
             if (field('alloy-feedback').classList.contains('alert-danger')) throw Error();
             await new Promise(resolve => setTimeout(resolve, 30));
         }
@@ -103,6 +104,8 @@ const server = createServer(async (req, res) => {
                 assert(saved);
                 reloaded = true;
             }
+            assert(Array.isArray(page.get.blocks));
+            assert.deepEqual(page.get.blocks, page.blocks.blocks);
             result = page.get;
         } else if (req.method === 'GET' && route === '/api/alloy/service/status') {
             result = page.status;
@@ -113,21 +116,18 @@ const server = createServer(async (req, res) => {
             for await (const chunk of req) raw += chunk;
             const body = JSON.parse(raw);
             assert.equal(body.expected_revision, page.get.revision);
-            if (route === '/api/alloy/settings/blocks') {
-                result = page.blocks;
-            } else {
-                const action = validated ? 'set' : 'validate';
-                assert(!saved && route === '/api/alloy/settings/' + action);
-                if (action === 'set') assert.equal(body.plan_if_required, true);
-                else assert(!Object.hasOwn(body, 'plan_if_required'));
-                const reply = guest(Buffer.from(JSON.stringify({action, body})).toString('base64'));
-                result = reply[action];
-                if (action === 'validate') validated = true;
-                else {
-                    assert.equal(reply.get.revision, result.revision);
-                    page = reply;
-                    saved = true;
-                }
+            // A saved load must not post the whole draft to request its block list.
+            const action = validated ? 'set' : 'validate';
+            assert(!saved && route === '/api/alloy/settings/' + action);
+            if (action === 'set') assert.equal(body.plan_if_required, true);
+            else assert(!Object.hasOwn(body, 'plan_if_required'));
+            const reply = guest(Buffer.from(JSON.stringify({action, body})).toString('base64'));
+            result = reply[action];
+            if (action === 'validate') validated = true;
+            else {
+                assert.equal(reply.get.revision, result.revision);
+                page = reply;
+                saved = true;
             }
         }
         assert(result);

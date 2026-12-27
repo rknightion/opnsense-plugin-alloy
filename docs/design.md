@@ -106,6 +106,8 @@ Use native MVC/form/Volt/ACL/menu/configd/service conventions. Unlike a generic 
 
 ## Package source, updates and distribution
 
+The shared repository standard protects release tags against moves and deletion. Revision 5 introduced publication attestations. Releases published after the pilot also have immutable tags and assets. Use the [publication procedure](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md#correct-a-published-release) for corrections.
+
 The maintainer checks the latest stable upstream release when a new version is reported by the daily automation and before each release. Qualify the newest compatible official FreeBSD amd64 binary first. Record any incompatibility against the release before using the source-port fallback. Initial candidate: v1.23.0, commit `79c9f9a8a312938a5652662fea82b92b7e69f752`, archive SHA-256 `30a661109d53daf8f9a9a4c12eeb9efba95598ec8dc200aa0d1edda34de87bf0`. Store these in a machine-readable release manifest. A new release changes that manifest in a reviewed PR, downloads from the fixed official release URL, checks the archive, builds packages and runs the target-release acceptance suite. Do not silently switch to an untested latest asset.
 
 If the official binary cannot pass the supported-platform tests or lacks required features, maintain an updated source port at the same desired release. Treat this as an explicit source-mode change with build provenance and feature-parity evidence, not a silent downgrade. A future suitable official package can replace the runtime dependency through another reviewed migration.

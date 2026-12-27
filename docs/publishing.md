@@ -57,6 +57,22 @@ and pinned fingerprint still govern installation through `pkg`.
 Before announcing a release, [verify the migration downloads](migration.md#verify-the-downloads).
 Apply the same check to the other four assets. A failed check blocks the handover.
 
+### Correct a published release
+
+The repository protects version tags against deletion and updates. Revision 5
+was the pilot for publication attestations. We enabled [immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
+after verifying that pilot. The setting applies to new releases. Keep the
+revision 5 checksums and attestations for verifying those earlier files.
+
+The workflow passes all seven files to [GitHub CLI](https://cli.github.com/manual/gh_release_create).
+It creates a draft, uploads the files and publishes it. If an upload fails,
+check for a partial draft and compare each file against the approved archives
+before publishing. Never point an existing version at different bytes.
+
+To correct a published package, issue a new matching package pair and run
+qualification again. For a documentation correction, edit the release notes
+and link the corrected instructions.
+
 Keep the current and previous qualified pairs with their signed catalogues,
 public trust files and qualification records. Use a fresh output directory
 for each version and keep each published archive fixed. GitHub Actions

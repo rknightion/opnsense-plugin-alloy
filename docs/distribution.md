@@ -52,8 +52,9 @@ the download. The SHA-256 fingerprint for this feed is
 The following block checks the archive against the release checksums, then
 compares both trust files with the expected contents before installing them.
 It refuses to replace an existing trust directory or repository definition.
-If either exists, inspect it before proceeding. Replace `<release-tag>` with
-the tag of the matching [release](https://github.com/rknightion/opnsense-plugin-alloy/releases).
+If either exists, inspect it before proceeding. The commands below use
+[release v1.0.0_5](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_5).
+For another release, use its tag and check the matching catalogue entries.
 
 ```sh
 (
@@ -61,7 +62,7 @@ the tag of the matching [release](https://github.com/rknightion/opnsense-plugin-
     umask 077
     work=$(mktemp -d /root/alloy-bootstrap.XXXXXX)
     cd "$work"
-    release='https://github.com/rknightion/opnsense-plugin-alloy/releases/download/<release-tag>'
+    release=https://github.com/rknightion/opnsense-plugin-alloy/releases/download/v1.0.0_5
     fetch "$release/SHA256SUMS"
     fetch "$release/alloy-bootstrap.tar.gz"
     digest=$(awk '$2 == "alloy-bootstrap.tar.gz" {print $1}' SHA256SUMS)
@@ -109,12 +110,12 @@ pkg -R "$repos" rquery -U -r Alloy '%n %v' | sort
 
 Check the update output for signature or download errors even if `pkg` exits
 successfully. Match both versions to the published release you selected.
-For example, [v1.0.0_4](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_4)
+For example, [v1.0.0_5](https://github.com/rknightion/opnsense-plugin-alloy/releases/tag/v1.0.0_5)
 has these two entries.
 
 ```text
-alloy-runtime 1.23.0_4
-os-alloy 1.0.0_4
+alloy-runtime 1.23.0_5
+os-alloy 1.0.0_5
 ```
 
 If you see a trust error, check the URL and fingerprint against the verified

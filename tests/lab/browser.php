@@ -49,7 +49,7 @@ function browserFixture(): array
     return $base;
 }
 
-/** Capture the three responses load() will use before restoring the settings. */
+/** Capture the page responses and an independent block list for comparison before restoring settings. */
 function browserPage(Closure $call, array $snapshot): array
 {
     $get = $call('get');
