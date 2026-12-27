@@ -51,8 +51,10 @@ class SettingsController extends ApiControllerBase
             if ($error instanceof ValidationError) {
                 return $failure + $error->location;
             }
-            if (preg_match('/^(general|fleet|metrics|logs)\.([a-z_]+)$/D', $code, $field)
-                && isset(Renderer::defaults()[$field[1]][$field[2]])) {
+            if (
+                preg_match('/^(general|fleet|metrics|logs)\.([a-z_]+)$/D', $code, $field)
+                && isset(Renderer::defaults()[$field[1]][$field[2]])
+            ) {
                 $failure['field'] = $code;
             }
             return $failure;

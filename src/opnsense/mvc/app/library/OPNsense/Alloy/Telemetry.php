@@ -65,8 +65,10 @@ final class Telemetry
                 $value = self::value(substr($line, strlen($name)), $field, $writer);
                 if (!array_key_exists($field, $data)) {
                     $data[$field] = $value;
-                } elseif ($writer && $data[$field] !== null && $value !== null
-                    && $data[$field] <= self::MAX_INTEGER - $value) {
+                } elseif (
+                    $writer && $data[$field] !== null && $value !== null
+                    && $data[$field] <= self::MAX_INTEGER - $value
+                ) {
                     $data[$field] += $value;
                 } else {
                     // Avoid partial sums and ambiguous singleton gauges, including old hash series.

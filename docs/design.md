@@ -8,7 +8,7 @@ description: How the plugin manages the Alloy process, separates Fleet and local
 # Plugin design and recovery model
 
 Author: Rob Knight, with Codex. Date: 26 December 2026.
-Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for lifecycle recovery, safe validation feedback and automatic package retention. Live package qualification is recorded separately.
+Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for lifecycle recovery, validation, package retention and native class loading. Live package qualification is recorded separately.
 
 The publication job attests the exact public downloads after native catalogue checks. The [publication guide](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md) describes the scope of that evidence and the [migration guide](migration.md#verify-the-downloads) checks it before extraction.
 
@@ -105,6 +105,12 @@ Use native PHP 8.5 and the installed framework, avoiding a second runtime depend
 Use native MVC/form/Volt/ACL/menu/configd/service conventions. Unlike a generic Jinja template reload, the Alloy configuration renderer works on an explicit candidate snapshot. Do not expose an active Alloy file as a generic +TARGETS destination: automatic install/upgrade template reload must not bypass validation. Any template metadata is restricted to inert/generated integration, not active secrets or pipelines.
 
 ## Package source, updates and distribution
+
+OPNsense loads each Alloy MVC class from its matching file. The standalone
+migration kit has no MVC loader. Its bootstrap loads the same renderer,
+fragment parser, catalogue and validation exception after the importer checks
+the release files. Staging and publication use the same list of source files.
+Keep each migration archive intact when transferring it between machines.
 
 The shared repository standard protects release tags against moves and deletion. Revision 5 introduced publication attestations. Releases published after the pilot also have immutable tags and assets. Use the [publication procedure](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md#correct-a-published-release) for corrections.
 

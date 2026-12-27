@@ -1,5 +1,8 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# renovate: datasource=github-releases depName=PHPCSStandards/PHP_CodeSniffer
+phpcs_version := "4.0.4"
+
 # List development and release tasks.
 default:
     @just --list
@@ -56,6 +59,11 @@ test:
 # Run the portable checks.
 [group('check')]
 check: fmt-check lint test
+
+# Check the same plugin directories and PHP rules as an OPNsense core checkout.
+[group('check')]
+style-php core:
+    phpcs --standard={{ quote(core / "ruleset.xml") }} src/etc/inc src/opnsense
 
 # Verify the upstream archive and unpacked executable offline.
 [group('package')]

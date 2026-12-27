@@ -10,7 +10,8 @@ use InvalidArgumentException;
 use LogicException;
 
 $lib = __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy';
-require_once "$lib/Renderer.php";
+require_once __DIR__ . '/../tools/renderer-bootstrap.php';
+loadAlloyRenderer($lib);
 require_once "$lib/Candidates.php";
 
 function rejectProbe(callable $operation, string $reason): void

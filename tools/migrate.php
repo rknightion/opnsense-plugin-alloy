@@ -420,9 +420,7 @@ final class Migration
         insist(str_starts_with($work, '/') && realpath(dirname($work)) === dirname($work)
             && !str_starts_with($work, '/usr/local/') && !file_exists($work), 'unsafe_stage');
         require_once __DIR__ . '/repository.php';
-        $repo = dirname(__DIR__);
-        $lib = "$repo/src/opnsense/mvc/app/library/OPNsense/Alloy";
-        $sources = [__FILE__, __DIR__ . '/recover.php', "$lib/Renderer.php", "$lib/Fragments.php", "$lib/Catalogue.php"];
+        $sources = migrationSources();
         $manifest = ['versions' => packageVersions(), 'files' => []];
         foreach ($manifest['versions'] as $name => $version) {
             $sources[] = "$dist/$name-$version.pkg";
@@ -443,7 +441,10 @@ final class Migration
         insist(realpath($this->work) === $this->work && !(fileperms($this->work) & 0077)
             && ($this->root !== '' || fileowner($this->work) === 0), 'unsafe_stage');
         $manifest = self::read("$this->work/release.json");
-        $required = ['migrate.php', 'recover.php', 'Renderer.php', 'Fragments.php', 'Catalogue.php'];
+        $required = [
+            'migrate.php', 'recover.php', 'renderer-bootstrap.php',
+            'Renderer.php', 'Fragments.php', 'Catalogue.php', 'ValidationError.php',
+        ];
         foreach (self::PACKAGES as $name) {
             $version = $manifest['versions'][$name];
             insist(preg_match('/^\d+\.\d+\.\d+(?:_\d+)?$/D', $version) === 1, 'invalid_version');
@@ -900,7 +901,8 @@ USAGE;
         } else {
             $migration = new Migration(__DIR__, new MigrationHost());
             $migration->verifyRelease();
-            require_once __DIR__ . '/Renderer.php';
+            require_once __DIR__ . '/renderer-bootstrap.php';
+            loadAlloyRenderer(__DIR__);
             if ($action !== 'preflight') {
                 $guard = $migration->acquireGuard();
             }

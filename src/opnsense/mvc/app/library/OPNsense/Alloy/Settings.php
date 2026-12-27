@@ -41,7 +41,10 @@ final class Settings
     private static function rows(array $old, array $patch): array
     {
         foreach ($patch as $id => $row) {
-            Catalogue::check(is_string($id) && preg_match('/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/D', $id), 'row');
+            Catalogue::check(
+                is_string($id) && preg_match('/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/D', $id),
+                'row'
+            );
             if ($row === null) {
                 unset($old[$id]);
             } else {
@@ -108,8 +111,12 @@ final class Settings
 
     public static function edit(array $snapshot, array $request, bool $review): array
     {
-        $keys = ['expected_revision', 'alloy', 'clear', 'acknowledge_fleet', 'state_plan', 'state_action', 'plan_if_required'];
-        Catalogue::check(!array_diff_key($request, array_flip($keys)) && is_string($request['expected_revision'] ?? null)
+        $keys = [
+            'expected_revision', 'alloy', 'clear', 'acknowledge_fleet',
+            'state_plan', 'state_action', 'plan_if_required',
+        ];
+        Catalogue::check(!array_diff_key($request, array_flip($keys))
+            && is_string($request['expected_revision'] ?? null)
             && is_array($request['alloy'] ?? null) && is_array($request['clear'] ?? [])
             && is_bool($request['acknowledge_fleet'] ?? false) && is_string($request['state_plan'] ?? '')
             && is_string($request['state_action'] ?? ''), 'request');

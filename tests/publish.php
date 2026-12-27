@@ -38,7 +38,10 @@ function syntheticCandidate(array $inputs): void
         $report['sha256'][$file] = hash_file('sha256', "release/$file");
         $rows[] = $row + ['pkgsize' => filesize("release/$file")];
     }
-    foreach (['release.json', 'migrate.php', 'recover.php', 'Renderer.php', 'Fragments.php', 'Catalogue.php'] as $file) {
+    foreach ([
+        'release.json', 'migrate.php', 'recover.php', 'renderer-bootstrap.php',
+        'Renderer.php', 'Fragments.php', 'Catalogue.php', 'ValidationError.php',
+    ] as $file) {
         file_put_contents("release/$file", 'fixture');
         $report['sha256'][$file] = hash_file('sha256', "release/$file");
     }
@@ -131,7 +134,8 @@ try {
     rejectCandidate($inputs, $key, 'Unapproved manifest');
     putenv('MANIFEST_SHA256=' . hash_file('sha256', 'release/manifest.json'));
     rejectCandidate(array_replace($inputs, ['source_commit' => str_repeat('b', 40)]), $key, 'Release inputs or hashes changed');
-    foreach (['release/migrate.php', ...glob('release/*.pkg'), 'index/data', 'index/packagesite.yaml', 'index/meta.conf'] as $file) {
+    foreach (['release/migrate.php', 'release/ValidationError.php', ...glob('release/*.pkg'),
+        'index/data', 'index/packagesite.yaml', 'index/meta.conf'] as $file) {
         $original = file_get_contents($file);
         file_put_contents($file, 'changed');
         rejectCandidate($inputs, $key, 'Release inputs or hashes changed');

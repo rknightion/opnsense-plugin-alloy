@@ -187,7 +187,8 @@ function countWork(string $name, int $validations, int $hashes): void
 }
 
 $library = __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy';
-require_once "$library/Renderer.php";
+require_once __DIR__ . '/../tools/renderer-bootstrap.php';
+loadAlloyRenderer($library);
 require_once "$library/Settings.php";
 require_once "$library/Config.php";
 require_once "$library/Runtime.php";

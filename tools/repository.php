@@ -128,15 +128,27 @@ function sourceRevision(): string
     return $revision;
 }
 
+function migrationSources(): array
+{
+    $library = REPO . '/src/opnsense/mvc/app/library/OPNsense/Alloy';
+    return [
+        __DIR__ . '/migrate.php',
+        __DIR__ . '/recover.php',
+        __DIR__ . '/renderer-bootstrap.php',
+        "$library/Renderer.php",
+        "$library/Fragments.php",
+        "$library/Catalogue.php",
+        "$library/ValidationError.php",
+    ];
+}
+
 function bundle(string $dist, string $destination): void
 {
     $report = releaseInputs();
     $report['source_commit'] = sourceRevision();
     $dir = newDirectory($destination);
     $report['sha256'] = copyPair($dist, $dir, $report);
-    $library = REPO . '/src/opnsense/mvc/app/library/OPNsense/Alloy';
-    foreach ([__DIR__ . '/migrate.php', __DIR__ . '/recover.php', "$library/Renderer.php",
-        "$library/Fragments.php", "$library/Catalogue.php"] as $source) {
+    foreach (migrationSources() as $source) {
         $base = basename($source);
         checkRepository(is_file($source) && !is_link($source) && copy($source, "$dir/$base"), "Cannot stage $base");
         $report['sha256'][$base] = hash_file('sha256', "$dir/$base");

@@ -25,7 +25,7 @@ function publicationFiles(string $dir, array $files): array
 
 function candidate(array $inputs, ?string $approved): array
 {
-    $files = ['manifest.json', 'release.json', 'migrate.php', 'recover.php', 'Renderer.php', 'Fragments.php', 'Catalogue.php'];
+    $files = ['manifest.json', 'release.json', ...array_map('basename', migrationSources())];
     foreach ($inputs['packages'] as $name => $version) {
         $files[] = "$name-$version.pkg";
     }

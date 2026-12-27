@@ -7,7 +7,8 @@ declare(strict_types=1);
 use OPNsense\Alloy\Renderer;
 
 $app = __DIR__ . '/../src/opnsense/mvc/app';
-require_once "$app/library/OPNsense/Alloy/Renderer.php";
+require_once __DIR__ . '/../tools/renderer-bootstrap.php';
+loadAlloyRenderer("$app/library/OPNsense/Alloy");
 
 function checkForm(bool $condition, string $message): void
 {

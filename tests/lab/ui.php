@@ -77,7 +77,10 @@ $native = !isset($argv[1]);
 $plugin = $native ? '/usr/local/opnsense' : dirname(__DIR__, 2) . '/src/opnsense';
 $core = $argv[1] ?? $plugin;
 $app = "$plugin/mvc/app";
-require_once "$app/library/OPNsense/Alloy/Renderer.php";
+if (!$native) {
+    require_once dirname(__DIR__, 2) . '/tools/renderer-bootstrap.php';
+    loadAlloyRenderer("$app/library/OPNsense/Alloy");
+}
 $page = $native ? nativePage($app) : portablePage($app);
 $page = str_replace('<script src="/ui/js/alloy.js"></script>', '', $page, $count);
 if ($count !== 1 || str_contains($page, '<script')) {

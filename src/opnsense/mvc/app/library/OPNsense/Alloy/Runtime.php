@@ -114,8 +114,10 @@ final class Runtime
         if (!$requireHandover && (!$marker || ($marker['owner'] ?? '') === 'plugin')) {
             return;
         }
-        if (($marker['owner'] ?? '') !== 'handover' || !is_string($marker['id'] ?? null)
-            || !preg_match('/^[a-f0-9]{32}$/D', $marker['id']) || getenv('ALLOY_MIGRATION_ID') !== $marker['id']) {
+        if (
+            ($marker['owner'] ?? '') !== 'handover' || !is_string($marker['id'] ?? null)
+            || !preg_match('/^[a-f0-9]{32}$/D', $marker['id']) || getenv('ALLOY_MIGRATION_ID') !== $marker['id']
+        ) {
             throw new DomainException('handover');
         }
     }
@@ -197,8 +199,10 @@ final class Runtime
     {
         $before = $old['alloy'];
         $after = $candidate['alloy'];
-        if (empty($old['state']) || (!$before['general']['enabled'] && preg_match(self::UUID, $old['state'])
-            && !self::get('state-' . $old['state']))) {
+        if (
+            empty($old['state']) || (!$before['general']['enabled'] && preg_match(self::UUID, $old['state'])
+            && !self::get('state-' . $old['state']))
+        ) {
             return [];
         }
         if ($before['general']['storage'] !== $after['general']['storage']) {
@@ -303,8 +307,10 @@ final class Runtime
         }
         $line = self::command(['/bin/ps', '-ww', '-p', (string)$pid, '-o', 'ppid=', '-o', 'lstart=', '-o', 'args=']);
         $config = Candidates::PUBLIC_DIR . '/' . $generation . '/config.alloy';
-        if (!preg_match('/^' . $parent . '\s+(.{24})\s+/', $line, $match)
-            || !str_ends_with($line, ' ' . $config)) {
+        if (
+            !preg_match('/^' . $parent . '\s+(.{24})\s+/', $line, $match)
+            || !str_ends_with($line, ' ' . $config)
+        ) {
             return null;
         }
         return [$pid, $parent, $match[1]];
@@ -358,8 +364,14 @@ final class Runtime
         }
         $scheme = $runtime['tls'] ? 'tls' : 'tcp';
         $deadline = hrtime(true) + 1000000000;
-        $stream = @stream_socket_client("$scheme://$host:$port", $errno, $error, 1, STREAM_CLIENT_CONNECT,
-            stream_context_create($options));
+        $stream = @stream_socket_client(
+            "$scheme://$host:$port",
+            $errno,
+            $error,
+            1,
+            STREAM_CLIENT_CONNECT,
+            stream_context_create($options)
+        );
         if (!$stream) {
             return $empty;
         }
@@ -377,8 +389,10 @@ final class Runtime
             : "GET /-/ready HTTP/1.0{$close}";
         $result = $empty;
         $remaining = intdiv($deadline - hrtime(true), 1000);
-        if ($remaining > 0 && stream_set_timeout($stream, 0, $remaining)
-            && @fwrite($stream, $request) === strlen($request)) {
+        if (
+            $remaining > 0 && stream_set_timeout($stream, 0, $remaining)
+            && @fwrite($stream, $request) === strlen($request)
+        ) {
             if ($status) {
                 $result = self::statusReplies($stream, $deadline);
             } else {
@@ -426,22 +440,28 @@ final class Runtime
             }
             $header = substr($response, $offset, $end - $offset);
             $offset = $end + 4;
-            if (!preg_match('#^HTTP/1\.[01] ([2-5][0-9]{2}) #', $header, $code)
+            if (
+                !preg_match('#^HTTP/1\.[01] ([2-5][0-9]{2}) #', $header, $code)
                 || preg_match('/^(Transfer-Encoding|Content-Encoding):/mi', $header)
-                || preg_match_all('/^Content-Length:[ \t]*([^\r\n]*)/mi', $header, $matches) > 1) {
+                || preg_match_all('/^Content-Length:[ \t]*([^\r\n]*)/mi', $header, $matches) > 1
+            ) {
                 break;
             }
             $length = $matches[1][0] ?? null;
             if ($i < 2) {
-                if ($length === null || (string)(int)$length !== $length || (int)$length < 0
-                    || (int)$length > $limit || $offset + (int)$length > strlen($response)) {
+                if (
+                    $length === null || (string)(int)$length !== $length || (int)$length < 0
+                    || (int)$length > $limit || $offset + (int)$length > strlen($response)
+                ) {
                     break;
                 }
                 $result[$i] = $code[1] === '200';
                 $offset += (int)$length;
-            } elseif ($code[1] === '200' && $complete && strlen($response) - $offset <= Telemetry::MAX_BYTES
+            } elseif (
+                $code[1] === '200' && $complete && strlen($response) - $offset <= Telemetry::MAX_BYTES
                 && ($length === null || $length === (string)(strlen($response) - $offset))
-                && str_ends_with($response, "\n")) {
+                && str_ends_with($response, "\n")
+            ) {
                 $result[2] = substr($response, $offset);
             }
         }
@@ -634,8 +654,11 @@ final class Runtime
     private static function pin(array $snapshot, array $candidate): void
     {
         self::lock('writer', fn() => Config::locked(function () use ($snapshot, $candidate) {
-            if (self::digest(Config::snapshot()) !== self::digest($snapshot)
-                || (isset($candidate['dependencies']) && $candidate['dependencies'] !== Candidates::dependencies($snapshot))) {
+            if (
+                self::digest(Config::snapshot()) !== self::digest($snapshot)
+                || (isset($candidate['dependencies'])
+                    && $candidate['dependencies'] !== Candidates::dependencies($snapshot))
+            ) {
                 throw new DomainException('stale');
             }
         }));
@@ -649,8 +672,10 @@ final class Runtime
     private static function failure(?Throwable $error = null): array
     {
         $reason = self::FAILURES[self::$step];
-        if (($error instanceof DomainException || $error instanceof \InvalidArgumentException)
-            && in_array($error->getMessage(), self::REASONS, true)) {
+        if (
+            ($error instanceof DomainException || $error instanceof \InvalidArgumentException)
+            && in_array($error->getMessage(), self::REASONS, true)
+        ) {
             $reason = $error->getMessage();
         }
         return ['phase' => self::$step, 'reason' => $reason];
@@ -684,6 +709,7 @@ final class Runtime
             closelog();
         } catch (Throwable) {
             // Never log a raw exception or validation output.
+            return;
         }
     }
 
@@ -707,17 +733,15 @@ final class Runtime
     private static function failed(array $transaction, ?array $failure = null): string
     {
         $id = $transaction['request'] ?? null;
-        $job = [];
-        if ($failure && $id) {
+        try {
             // Save the cause before rollback can interrupt this worker. Keep the job pending.
-            try {
-                $job = self::get("job-$id");
-                if ($job) {
-                    self::put("job-$id", $failure + $job);
-                }
-            } catch (Throwable) {
-                // A diagnostic write must not prevent rollback. Retry at terminal publication.
+            $job = $failure && $id ? self::get("job-$id") : [];
+            if ($job) {
+                self::put("job-$id", $failure + $job);
             }
+        } catch (Throwable) {
+            // Roll back even on a read failure. Keep a successfully read job for terminal publication.
+            $job ??= [];
         }
         self::$step = 'recovering';
         try {
@@ -779,9 +803,11 @@ final class Runtime
     {
         $old = $transaction['old'];
         $previous = self::get('previous');
-        if (!empty($previous['generation']) && !in_array($previous['generation'], [
+        if (
+            !empty($previous['generation']) && !in_array($previous['generation'], [
             $old['generation'] ?? null, $transaction['new']['generation'] ?? null,
-        ], true)) {
+            ], true)
+        ) {
             Candidates::discard($previous['generation']);
         }
         self::put('previous', $old);
@@ -969,13 +995,13 @@ final class Runtime
         [$ready, $healthy, $metrics] = self::readProbes($active, $child, true);
         $operation = $id ? self::get("job-$id") : [];
         $journal = self::get('journal');
-        $recoverable = false;
-        if ($journal) {
-            try {
-                $recoverable = self::exclusive(fn() => !self::get('maintenance') && self::get('journal') === $journal);
-            } catch (DomainException) {
-                // A running operation owns the locks. Its journal is not an interruption.
-            }
+        try {
+            $recoverable = $journal && self::exclusive(
+                fn() => !self::get('maintenance') && self::get('journal') === $journal
+            );
+        } catch (DomainException) {
+            // A running operation owns the locks. Its journal is not an interruption.
+            $recoverable = false;
         }
         return [
             'saved_revision' => $snapshot['revision'], 'active_revision' => $active['revision'] ?? null,
@@ -983,12 +1009,14 @@ final class Runtime
             'ready' => $ready,
             'health' => !$child ? 'unknown' : ($healthy ? 'healthy' : 'unhealthy'),
             'mode' => $mode, 'live_debugging' => $general['live_debugging'] ?? null,
-            'restore_required' => (self::restored($snapshot) && !self::interruptedMove($snapshot)) || (bool)self::get('restore'),
+            'restore_required' => (self::restored($snapshot) && !self::interruptedMove($snapshot))
+                || (bool)self::get('restore'),
             'rejected_revision' => self::get('rejected')['revision'] ?? null,
             'maintenance' => self::get('maintenance')['phase'] ?? null,
             'recovery' => $journal['phase'] ?? null,
             'recoverable' => $recoverable,
-            'operation' => $operation ? ['id' => $id, 'result' => $operation['result']] + self::diagnostic($operation) : null,
+            'operation' => $operation
+                ? ['id' => $id, 'result' => $operation['result']] + self::diagnostic($operation) : null,
         ] + Telemetry::parse($metrics, $mode !== 'local');
     }
 
@@ -1009,10 +1037,12 @@ final class Runtime
         $id = $request['request_id'] ?? null;
         $revision = $request['expected_revision'] ?? null;
         $target = $request['target'] ?? null;
-        if (!is_string($id) || !preg_match(self::UUID, $id) || !is_string($revision)
+        if (
+            !is_string($id) || !preg_match(self::UUID, $id) || !is_string($revision)
             || ($action === 'moveStorage' && (!is_string($target) || !Catalogue::path($target)))
             || array_diff_key($request, array_flip($action === 'moveStorage'
-                ? ['request_id', 'expected_revision', 'target'] : ['request_id', 'expected_revision']))) {
+                ? ['request_id', 'expected_revision', 'target'] : ['request_id', 'expected_revision']))
+        ) {
             throw new DomainException('invalid_request');
         }
         return self::lock('queue', function () use ($action, $id, $revision, $target) {
@@ -1048,8 +1078,11 @@ final class Runtime
             } elseif ($action !== 'stop' && (self::get('maintenance') || self::get('journal'))) {
                 throw new DomainException('busy');
             }
-            if (in_array($action, ['start', 'restart', 'moveStorage'], true)
-                && (empty(self::get('active')['generation']) || self::get('restore') || self::restored(Config::snapshot()))) {
+            if (
+                in_array($action, ['start', 'restart', 'moveStorage'], true)
+                && (empty(self::get('active')['generation'])
+                    || self::get('restore') || self::restored(Config::snapshot()))
+            ) {
                 throw new DomainException('apply_required');
             }
             $nonce = $job['nonce'] ?? Candidates::nonce();
@@ -1124,7 +1157,9 @@ final class Runtime
     private static function detach(string $command, string $nonce): void
     {
         Candidates::verify($nonce);
-        self::run(['/usr/sbin/daemon', '-f', '/usr/local/bin/php', Candidates::SCRIPTS . '/control.php', $command, $nonce]);
+        self::run([
+            '/usr/sbin/daemon', '-f', '/usr/local/bin/php', Candidates::SCRIPTS . '/control.php', $command, $nonce,
+        ]);
     }
 
     public static function control(string $action, string $id): string
@@ -1280,7 +1315,9 @@ final class Runtime
                 if (!empty($marker['plan'])) {
                     // Outside pkg, compare both installed file lists and disk checksums
                     // with the exact target archives before validating or resuming.
-                    self::run(['/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'verify-plan', $marker['id']]);
+                    self::run([
+                        '/usr/local/bin/php', Candidates::SCRIPTS . '/recover.php', 'verify-plan', $marker['id'],
+                    ]);
                 }
             }
             $binary = self::pair();
@@ -1412,11 +1449,13 @@ final class Runtime
         $old = $before['alloy']['general']['storage'];
         $state = $before['state'];
         $prior = self::get('state-' . $state);
-        if (!$before['alloy']['general']['enabled'] || !Catalogue::path($target)
+        if (
+            !$before['alloy']['general']['enabled'] || !Catalogue::path($target)
             || str_starts_with("$old/", "$target/") || str_starts_with("$target/", "$old/")
             || ($prior['storage'] ?? '') !== $active['storage'] || self::statePath($before) !== $active['storage']
             || $prior['identity'] !== self::identity($before['alloy'])
-            || (file_exists($target) && (!is_dir($target) || scandir($target) !== ['.', '..']))) {
+            || (file_exists($target) && (!is_dir($target) || scandir($target) !== ['.', '..']))
+        ) {
             throw new DomainException('unsafe_move');
         }
         self::$step = 'storage';

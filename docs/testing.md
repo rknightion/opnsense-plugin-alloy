@@ -1,5 +1,11 @@
 # Testing the plugin
 
+For the same PHP style check as CI, install PHP_CodeSniffer at the version
+printed by `just --evaluate phpcs_version`. Run `just style-php /path/to/core`
+with an OPNsense core checkout. CI uses the rules from 26.7.11 for the plugin
+directories `src/etc/inc` and `src/opnsense`. This check needs the external
+checkout and runs separately from `just check`.
+
 Run `just lab-telemetry` on the isolated guest with the packaged runtime. It starts its own short-lived collector and synthetic Fleet, metrics and log receivers on loopback. It verifies both writers and a successful Fleet fetch, then returns HTTP 503 and checks the failure counter and retained fetch timestamp. The authenticated API check exercises a separate status-only principal.
 
 Run `just check` with PHP 8.5, Node.js, just, ShellCheck and GNU tar. On macOS and FreeBSD, install GNU tar as `gtar`. The portable checks cover committed whitespace, conflict markers, every tracked XML and JSON file, shell scripts, package hooks, access rules, service defaults and secret updates. They also build the three release archives from synthetic packages, inspect their contents and checksums, and reject a changed package.

@@ -8,22 +8,6 @@ namespace OPNsense\Alloy;
 
 use InvalidArgumentException;
 
-/** The standalone migration renderer also uses these checks. Keep the error code separate from its location. */
-final class ValidationError extends InvalidArgumentException
-{
-    public function __construct(string $code, public readonly array $location)
-    {
-        parent::__construct($code);
-    }
-
-    public static function check(bool $valid, string $code, string $field): void
-    {
-        if (!$valid) {
-            throw new self($code, ['field' => $field]);
-        }
-    }
-}
-
 final class Catalogue
 {
     public const MANAGED_ENV = [
@@ -72,7 +56,10 @@ final class Catalogue
 
     public static function seconds(string $duration, ?string $field = null): float
     {
-        $units = ['h' => 3600, 'm' => 60, 's' => 1, 'ms' => .001, 'us' => 1e-6, 'µs' => 1e-6, 'μs' => 1e-6, 'ns' => 1e-9];
+        $units = [
+            'h' => 3600, 'm' => 60, 's' => 1, 'ms' => .001,
+            'us' => 1e-6, 'µs' => 1e-6, 'μs' => 1e-6, 'ns' => 1e-9,
+        ];
         $total = 0.0;
         $offset = 0;
         while (preg_match('/\G(\d+(?:\.\d*)?|\.\d+)(ms|us|µs|μs|ns|h|m|s)/', $duration, $m, 0, $offset)) {
@@ -129,8 +116,10 @@ final class Catalogue
             self::check($valid, 'arguments.flag_or_value');
             $args[$flag] = is_array($v) ? implode(',', $v) : $v;
         }
-        foreach (['feature.prometheus.direct-fanout.enabled', 'server.http.enable-graphql',
-            'server.http.enable-graphql-playground'] as $flag) {
+        foreach (
+            ['feature.prometheus.direct-fanout.enabled', 'server.http.enable-graphql',
+            'server.http.enable-graphql-playground'] as $flag
+        ) {
             self::check(empty($args[$flag]) || $g['stability'] === 'experimental', 'arguments.stability');
         }
         self::check(empty($args['server.http.enable-graphql-playground'])
