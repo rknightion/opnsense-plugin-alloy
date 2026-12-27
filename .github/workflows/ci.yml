@@ -35,7 +35,7 @@ jobs:
             /src/opnsense/www/js/opnsense.js
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: rknightion/.github/.github/actions/setup-just@c878e450337539cd441bb26e35424fbbed28108d # v1.69.7
+      - uses: rknightion/.github/.github/actions/setup-just@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
       - id: versions
         run: echo "phpcs=$(just --evaluate phpcs_version)" >> "$GITHUB_OUTPUT"
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
@@ -48,7 +48,7 @@ jobs:
       - run: just check-editor .opnsense-core
 
   secrets:
-    uses: rknightion/.github/.github/workflows/secret-scan.yml@c878e450337539cd441bb26e35424fbbed28108d # v1.69.7
+    uses: rknightion/.github/.github/workflows/secret-scan.yml@8151753e1ac3fba57f1a8c8935a9504509520e26 # v1.69.8
 
   native:
     name: FreeBSD 15.1 amd64
