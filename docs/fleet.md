@@ -33,7 +33,7 @@ Grafana's onboarding flow can issue a combined token with `set:alloy-data-write`
 3. In **Collector attributes**, enter `rollout=edge-demo` on its own line for this example. Use a value unique to your test collector. Attributes select pipelines. They become telemetry labels only when a pipeline uses them.
 4. On **Service**, keep the `alloy` account and loopback listener. Select **Enable Alloy**. Leave **Stability level** at `generally-available` unless your pipelines require `public-preview` or `experimental`.
 5. Open **Redacted preview**. Expect `logging`, `livedebugging` and `remotecfg`, plus any configured HTTP or tracing settings. Fleet owns every pipeline. Local metrics, logs, standalone components and their credentials stay inactive.
-6. Select **Validate**. Under **Review Fleet access**, check the endpoint, account, collector ID, operating system user and exported names. Acknowledge access only if you trust everyone who can publish matching pipelines. Select **Validate** again.
+6. Select **Validate**. Under **Review Fleet access**, check the endpoint, certificate authority or system trust store, account, collector ID, operating system user and exported names. On a narrow screen, tab to the summary and use the arrow keys to scroll. Acknowledge access only if you trust everyone who can publish matching pipelines. Select **Validate** again.
 7. Review any [stored state decision](operations.md#choose-what-happens-to-stored-data), then select **Save** and **Apply saved settings**. Check that the active revision matches the saved revision.
 
 ## Assign a test pipeline

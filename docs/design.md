@@ -14,6 +14,8 @@ This design record covers package management, local process configuration and Fl
 
 ## Editing and performance
 
+The editor asks the browser to warn before leaving a dirty draft. Fleet review includes the selected certificate authority, and its summary can be scrolled with the keyboard. Error hints sit outside labels and add their own description link without replacing existing help. Clearing a target interval restores inheritance on every render.
+
 Duration parsing carries the control's field identifier through the renderer and settings API. A dynamic duration uses its row UUID. The editor uses that location to reveal, describe and focus the invalid control without including its value in the error.
 
 The CLI uses the OPNsense MVC loader for process status, dispatch, validation, stop and package waits. Validation resolves certificates through the core configuration object on demand. Model writes and package operations that need legacy bindings retain their normal bootstrap.
