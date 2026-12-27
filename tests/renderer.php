@@ -10,7 +10,8 @@ use OPNsense\Alloy\Renderer;
 use OPNsense\Alloy\Settings;
 use OPNsense\Alloy\ValidationError;
 
-require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Renderer.php';
+require_once __DIR__ . '/../tools/renderer-bootstrap.php';
+loadAlloyRenderer(__DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy');
 require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Candidates.php';
 require_once __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy/Settings.php';
 

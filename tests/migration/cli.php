@@ -68,6 +68,27 @@ try {
     Migration::stage("$dir/complete", $dir);
     $migration = new Migration("$dir/complete", new MigrationHost(), $dir);
     insist($migration->verifyRelease() === $versions, 'unexpected_staged_versions');
+    // Load the staged files in a fresh process without the source tree or OPNsense.
+    $exercise = <<<'PHP'
+require $argv[1] . '/renderer-bootstrap.php';
+loadAlloyRenderer($argv[1]);
+try {
+    OPNsense\Alloy\Catalogue::seconds('invalid', 'fleet.poll');
+} catch (OPNsense\Alloy\ValidationError $error) {
+    $source = (new ReflectionClass($error))->getFileName();
+    exit($source === $argv[1] . '/ValidationError.php'
+        && $error->getMessage() === 'duration' && $error->location === ['field' => 'fleet.poll'] ? 0 : 1);
+}
+exit(1);
+PHP;
+    repositoryRun([PHP_BINARY, '-r', $exercise, "$dir/complete"]);
+    file_put_contents("$dir/complete/ValidationError.php", 'changed');
+    try {
+        $migration->verifyRelease();
+        throw new RuntimeException('accepted_changed_validation_class');
+    } catch (DomainException $error) {
+        insist($error->getMessage() === 'release_changed', 'wrong_verification_failure');
+    }
 } finally {
     foreach (["$dir/incomplete", "$dir/complete", $dir] as $folder) {
         if (is_dir($folder)) {

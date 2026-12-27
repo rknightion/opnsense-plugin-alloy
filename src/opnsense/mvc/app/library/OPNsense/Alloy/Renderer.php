@@ -9,9 +9,6 @@ namespace OPNsense\Alloy;
 use InvalidArgumentException;
 use OPNsense\Alloy\Catalogue as C;
 
-require_once __DIR__ . '/Catalogue.php';
-require_once __DIR__ . '/Fragments.php';
-
 final class Renderer
 {
     private array $environment = [];

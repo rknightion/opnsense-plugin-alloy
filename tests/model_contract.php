@@ -8,7 +8,8 @@ use OPNsense\Alloy\Renderer;
 use OPNsense\Alloy\Settings;
 
 $app = __DIR__ . '/../src/opnsense/mvc/app';
-require_once "$app/library/OPNsense/Alloy/Renderer.php";
+require_once __DIR__ . '/../tools/renderer-bootstrap.php';
+loadAlloyRenderer("$app/library/OPNsense/Alloy");
 require_once "$app/library/OPNsense/Alloy/Settings.php";
 
 function verifyModel(bool $ok): void

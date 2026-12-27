@@ -11,7 +11,8 @@ use RuntimeException;
 
 define('ALLOCATION_DIR', realpath(sys_get_temp_dir()) . '/alloy-state-' . bin2hex(random_bytes(8)));
 $lib = __DIR__ . '/../src/opnsense/mvc/app/library/OPNsense/Alloy';
-require_once "$lib/Renderer.php";
+require_once __DIR__ . '/../tools/renderer-bootstrap.php';
+loadAlloyRenderer($lib);
 require_once "$lib/Runtime.php";
 
 final class Interrupted extends RuntimeException {}

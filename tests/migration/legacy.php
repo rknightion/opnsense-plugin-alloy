@@ -5,7 +5,8 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/tools/migrate.php';
-require_once dirname(__DIR__, 2) . '/src/opnsense/mvc/app/library/OPNsense/Alloy/Renderer.php';
+require_once dirname(__DIR__, 2) . '/tools/renderer-bootstrap.php';
+loadAlloyRenderer(dirname(__DIR__, 2) . '/src/opnsense/mvc/app/library/OPNsense/Alloy');
 
 const LAUNCHER = <<<'RC'
 #!/bin/sh

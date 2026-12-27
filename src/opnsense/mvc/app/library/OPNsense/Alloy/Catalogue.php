@@ -8,22 +8,6 @@ namespace OPNsense\Alloy;
 
 use InvalidArgumentException;
 
-/** The standalone migration renderer also uses these checks. Keep the error code separate from its location. */
-final class ValidationError extends InvalidArgumentException
-{
-    public function __construct(string $code, public readonly array $location)
-    {
-        parent::__construct($code);
-    }
-
-    public static function check(bool $valid, string $code, string $field): void
-    {
-        if (!$valid) {
-            throw new self($code, ['field' => $field]);
-        }
-    }
-}
-
 final class Catalogue
 {
     public const MANAGED_ENV = [

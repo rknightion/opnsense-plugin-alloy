@@ -136,8 +136,11 @@ function syntheticTree(string $root): SyntheticHost
     chmod($root . LegacyLayout::ENV, 0600);
     file_put_contents("$root/var/db/alloy-test/wal", 'before');
     $manifest = ['versions' => ['alloy-runtime' => '1.0.0', 'os-alloy' => '1.0.0']];
-    foreach (['migrate.php', 'recover.php', 'Renderer.php', 'Fragments.php', 'Catalogue.php',
-        'alloy-runtime-1.0.0.pkg', 'os-alloy-1.0.0.pkg'] as $file) {
+    foreach ([
+        'migrate.php', 'recover.php', 'renderer-bootstrap.php',
+        'Renderer.php', 'Fragments.php', 'Catalogue.php', 'ValidationError.php',
+        'alloy-runtime-1.0.0.pkg', 'os-alloy-1.0.0.pkg',
+    ] as $file) {
         file_put_contents("$work/$file", str_replace('-1.0.0.pkg', '', $file));
         $manifest['files'][$file] = hash_file('sha256', "$work/$file");
     }
