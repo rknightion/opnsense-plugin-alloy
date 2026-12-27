@@ -11,7 +11,7 @@ Use **Advanced** to add Alloy syntax inside a generated block. In Local mode you
 ## Choose the insertion point
 
 1. Open **Services → Grafana Alloy → Settings**. Configure the source or destination first. The examples below use the [Local pipelines guide](local.md).
-2. Choose **Customise metric blocks** or **Customise log blocks** beside the source. For the full list, open **Advanced → Refresh available blocks**. Refresh again after changing the draft.
+2. The selector under **Advanced** initially lists blocks from the saved settings. After changing the draft, choose **Customise metric blocks** or **Customise log blocks** beside the source, or **Advanced → Refresh available blocks** for the full list.
 3. Select the block in **Add configuration to**, then choose **Add configuration**. Check the target printed above **Order**. The list shows numbered names such as **Log file 1 · process** for individual rows.
 4. Paste one example into **Additional configuration**. Set a distinct integer **Order** for each addition to the same block. Lower numbers come first, after the fields and nested blocks the plugin generates.
 
