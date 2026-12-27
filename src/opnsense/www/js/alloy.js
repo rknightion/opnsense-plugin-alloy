@@ -37,6 +37,9 @@ $(function () {
         'general.sampling_fraction': 'Enter a sampling fraction from 0 to 1.',
         'general.stop_timeout': 'Allow more time than the component shutdown deadline.',
         'general.http_password': httpAuthHint,
+        'general.cert_ref': 'Choose a server certificate with its private key before enabling client authentication.',
+        'general.ca_ref': 'Choose the client CA that signed the readiness probe certificate.',
+        'general.tracing_outputs': 'Enter one component input per line, such as otelcol.exporter.otlp.example.input.',
         'general.probe_cert_ref': 'For mutual TLS, choose a separate client certificate signed by the selected CA.',
         'fleet.url': 'Enter an HTTPS Fleet endpoint without embedded credentials.',
         'fleet.id': 'Enter a unique collector ID.',
@@ -45,6 +48,9 @@ $(function () {
         'fleet.poll': 'Use a Fleet poll interval of at least 10 seconds.',
         'fleet.attributes': 'Use string values and avoid attribute names starting with collector.',
         'fleet.acknowledgement_required': 'Review and confirm Fleet access, then validate again.',
+        'metrics.collectors': 'Enter one collector per line using lowercase letters, digits and underscores.',
+        'metrics.textfile_dir': 'Enter an absolute directory without wildcards or .. segments, or leave it blank.',
+        'metrics.labels.instance': 'Use a string for the instance label.',
         'metrics.sources': 'Enable host or self metrics, or add a scrape target.',
         'metrics.url': 'Enter the remote write URL without embedded credentials.',
         'metrics.username': 'Enter the remote write username.',
@@ -55,6 +61,9 @@ $(function () {
         'logs.username': 'Enter the Loki username.',
         'logs.token': 'Set the Loki token.',
         'logs.files.path': 'Enter an absolute path or glob and remove any __path__ label.',
+        'arguments.graphql': 'Enable the GraphQL server or disable its playground.',
+        'arguments.flag_or_value': 'Choose a supported startup option and enter a value of the indicated type.',
+        'environment.scope': 'Export the variable to local, fleet or shared.',
         'arguments.stability': 'Remove the experimental option or select experimental stability.',
         'arguments.duplicate': 'Use each startup option only once.',
         'environment.duplicate': 'Give exported variables distinct names.',
@@ -69,6 +78,12 @@ $(function () {
         'fragment.comment': 'Close the comment in the additional configuration.',
         'fragment.reserved': 'Choose a component name outside the reserved OPNsense names.',
         'fragment.tls': 'Remove insecure_skip_verify from the Fleet configuration.',
+        certificate: 'Check that the selected certificates and authorities are still available in the trust store.',
+        labels: 'Use string values and label names starting with a letter or underscore, followed by letters, digits or underscores.',
+        'request.size': 'Reduce the submitted settings to at most 2 MiB.',
+        'model.size': 'Reduce the saved configuration to at most 1 MiB.',
+        'customisations.text': 'Limit each configuration addition to 64 KiB.',
+        request: 'Check the request format and reload the saved settings after preserving your edits.',
         duration: 'Enter a positive duration with a unit, such as 30s.',
         invalid_configuration: 'Alloy rejected the configuration. Check the syntax and component settings.',
         unmatched_source: 'No files matched this path. Check the file name or glob and try again.',
@@ -188,6 +203,8 @@ $(function () {
         if (typeof key !== 'string') return $();
         const input = formFields.filter((_, item) => item.id === key);
         if (input.length) return input;
+        if (key === 'fleet.acknowledgement_required') return field('alloy-ack');
+        if (key === 'metrics.labels.instance') return field('metrics.labels');
         if (key === 'arguments.stability') return field('general.stability');
         if (key === 'metrics.sources') return field('metrics.host');
         if (key === 'logs.sources') return root.find('[data-add="logs.files"]');
@@ -206,7 +223,10 @@ $(function () {
     }
 
     function clearHint() {
-        root.find('[aria-errormessage="alloy-hint"]').removeAttr('aria-invalid aria-errormessage');
+        root.find('[aria-errormessage="alloy-hint"]').each(function () {
+            const ids = (this.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== 'alloy-hint');
+            $(this).removeAttr('aria-invalid aria-errormessage').attr('aria-describedby', ids.join(' ') || null);
+        });
         field('alloy-hint').remove();
     }
 
@@ -247,8 +267,12 @@ $(function () {
                     message += ' Line ' + data.line + ', column ' + column + '.';
                 }
             }
-            input.attr({'aria-invalid': 'true', 'aria-errormessage': 'alloy-hint'})
-                .after($('<div id="alloy-hint" class="text-danger">').text(message));
+            if (input.is('#alloy-ack')) input.prop('checked', false);
+            const described = input.attr('aria-describedby') || '';
+            input.attr({'aria-invalid': 'true', 'aria-errormessage': 'alloy-hint',
+                'aria-describedby': (described + ' alloy-hint').trim()});
+            const label = input.closest('label');
+            (label.length ? label : input).after($('<div id="alloy-hint" class="text-danger">').text(message));
         }
         feedback(message, error.status === 409 ? 'warning' : 'danger');
         if (input.length) input[0].focus();
@@ -496,6 +520,7 @@ $(function () {
         // Detach until Save or Reload so Undo also restores unsaved fields and stored-secret choices.
         const entries = [row, ...linked.toArray().map(item => $(item))]
             .map(item => ({item, parent: item.parent(), index: item.index()}));
+        clearHint(); // Clear references while the row and its hint are still attached.
         removed.push({title, entries});
         entries.forEach(entry => entry.item.detach());
         if (key.includes('.')) updateBlocks([]);
@@ -530,7 +555,7 @@ $(function () {
         const body = $('<div class="panel-body">').appendTo(row);
         const remove = $('<button type="button" class="btn btn-default pull-right" data-remove>Remove</button>');
         remove.on('click', () => removeRow(key, row));
-        heading.append(remove, $('<h4 class="panel-title">').attr('id', prefix));
+        heading.append(remove, $('<h3 class="panel-title">').attr('id', prefix));
         function add(name, label, kind = 'text') {
             const control = inputFor(kind, data[name]).attr('data-key', name);
             const container = $('<div class="form-group">').appendTo(body);
@@ -542,8 +567,8 @@ $(function () {
         if (key === 'metrics.targets' || key === 'logs.files') {
             if (key === 'metrics.targets') {
                 add('address', 'Scrape address (host:port)');
-                const interval = add('interval', 'Scrape interval');
-                if (data.interval === undefined) interval.attr('placeholder', 'Use metrics interval');
+                add('interval', 'Scrape interval (e.g. 30s, blank to use the metrics interval)')
+                    .attr('placeholder', 'Use metrics interval');
             } else {
                 add('path', 'Absolute file path or glob');
             }
@@ -727,6 +752,7 @@ $(function () {
         const result = await ajaxCall(settings + 'blocks', payload);
         const summary = [
             'Endpoint: ' + fleet.url, 'Account: ' + fleet.username, 'Collector ID: ' + fleet.id,
+            'Certificate authority: ' + (field('fleet.ca_ref').find(':selected').text() || fleet.ca_ref),
             'Operating system user: ' + general.user, 'Exposed variable names: ' + result.exposed.join(', '),
             'Matching publishers may transmit any data this user can read, including exported secrets.',
             general.user === 'root' ? 'Root includes privileged firewall files and devices.' : ''
@@ -937,6 +963,11 @@ $(function () {
         refresh();
     }
 
+    window.addEventListener('beforeunload', event => {
+        if (!dirty) return;
+        event.preventDefault();
+        event.returnValue = true;
+    });
     root.on('submit', 'form', event => event.preventDefault());
     root.on('input change', 'input, textarea, select', function () {
         if (['alloy-storage', 'alloy-ack', 'alloy-decision', 'advanced.target'].includes(this.id)) return;

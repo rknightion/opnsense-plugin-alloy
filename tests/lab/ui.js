@@ -13,6 +13,7 @@
     const targetId = '33333333-3333-4333-8333-333333333333';
     const blockId = '44444444-4444-4444-8444-444444444444';
     const linkedId = '55555555-5555-4555-8555-555555555555';
+    saved.authorities = {fixture: 'Example <CA>'};
     saved.alloy.fleet.attributes = {'site=zone': 'west'};
     saved.alloy.metrics.labels = {job: 'first\nother=second'};
     let job;
@@ -352,6 +353,15 @@
             'Undo failed to restore a linked addition');
     }
 
+    const warnsOnLeave = () => !window.dispatchEvent(new Event('beforeunload', {cancelable: true}));
+
+    function checkHint(control) {
+        const hint = element('alloy-hint');
+        const descriptions = (control.getAttribute('aria-describedby') || '').split(/\s+/);
+        expectAccessible(document.activeElement === control && hint && !hint.closest('label')
+            && descriptions.includes('alloy-hint'), 'Detached or mislabelled hint for ' + control.id);
+    }
+
     async function exercise() {
         await idle();
         const settingsRequests = () => requests.filter(request => request.route.startsWith('settings/'));
@@ -370,6 +380,7 @@
             && last().body.alloy.metrics.labels.job === 'first\nother=second', 'Map round trip changed an API value');
         check(element('metrics.enabled').matches(':disabled') && element('alloy-status').textContent.includes('stopped'),
             'Fleet isolation or stopped-service editing');
+        expectAccessible(!warnsOnLeave(), 'Clean form warns on leave');
         await onboarding();
         await click(element('general.enabled'));
         edit(element('fleet.id'), 'fixture');
@@ -380,6 +391,18 @@
         const exposure = element('alloy-exposure').textContent;
         check(!element('alloy-trust').hidden && exposure.includes('GCLOUD_FM_TOKEN')
             && !exposure.includes('SYNTHETIC') && !requests.some(r => r.route === 'settings/validate'), 'Trust bypass');
+        const summary = element('alloy-exposure');
+        summary.focus();
+        expectAccessible(document.activeElement === summary && summary.tabIndex === 0
+            && summary.getAttribute('role') === 'region' && summary.getAttribute('aria-label')
+            && query('#alloy-trust h2'), 'Fleet access summary lacks keyboard access, name or heading');
+        expectAccessible(exposure.includes('System trust store'), 'Default Fleet authority missing');
+        await click(element('alloy-ack'));
+        edit(element('fleet.ca_ref'), 'fixture');
+        expectAccessible(!element('alloy-ack').checked, 'Changed authority kept acknowledgement');
+        await click(element('alloy-validate'));
+        expectAccessible(summary.textContent.includes('Example <CA>') && !summary.children.length,
+            'Selected authority missing or rendered as markup');
         await click(element('alloy-ack'));
         edit(element('fleet.id'), 'changed');
         check(!element('alloy-ack').checked, 'Stale acknowledgement');
@@ -388,6 +411,7 @@
         await click(element('alloy-validate'));
         check(last().route === 'settings/validate' && !element('alloy-plan').hidden && !element('alloy-decision').value,
             'Explicit validation did not request a state decision');
+        expectAccessible(warnsOnLeave(), 'Validation discarded the unsaved changes warning');
         await expiry();
         edit(element('alloy-decision'), 'fresh');
         await click(element('alloy-save'));
@@ -396,10 +420,19 @@
         check(element('fleet.token').type === 'password' && element('fleet.token').value === ''
             && !('token' in last().body.alloy.fleet) && !job, 'Save applied the service or retained the typed token');
 
+        expectAccessible(!warnsOnLeave(), 'Confirmed save still warns on leave');
         edit(element('general.log_level'), 'debug');
         await click(element('alloy-save'));
         check(!element('alloy-trust').hidden && !element('alloy-ack').checked, 'Save bypassed Fleet review');
         await click(element('alloy-ack'));
+        invalid = {message: 'fleet.acknowledgement_required'};
+        await click(element('alloy-validate'));
+        const ack = element('alloy-ack');
+        checkHint(ack);
+        expectAccessible(ack.getAttribute('aria-describedby').split(/\s+/).includes('alloy-exposure'),
+            'Fleet hint replaced access summary');
+        invalid = null;
+        if (!ack.checked) await click(ack);
         const start = requests.length;
         await click(element('alloy-save'));
         const submits = requests.slice(start).filter(r => ['settings/validate', 'settings/set'].includes(r.route));
@@ -407,6 +440,7 @@
             && saved.revision.startsWith('6666') && element('general.log_level').value === 'debug',
             'Expected one opted-in set for an ordinary save, got ' + submits.map(r => r.route).join());
 
+        expectAccessible(ack.getAttribute('aria-describedby') === 'alloy-exposure', 'Stale Fleet hint');
         window.confirm = () => true;
         await click(element('alloy-tab-general'));
         const storage = element('alloy-storage');
@@ -416,6 +450,7 @@
         move.focus();
         await click(move);
         check(document.activeElement === storage, 'Service focus overrode the storage validation error');
+        checkHint(storage);
         edit(storage, '/var/db/fixture');
         for (const action of ['apply', 'stop', 'start', 'restart', 'moveStorage']) {
             const control = query('[data-service="' + action + '"]');
@@ -480,6 +515,18 @@
             && Object.keys(draft.alloy.logs.files)[0].length === 36, 'Secret clear or typed UUID row');
         check(element('alloy-document').textContent === '<b>example</b>' && !query('#alloy-document b'), 'Unsafe preview');
         await click(element('general.enabled'));
+        for (const [message, advice] of [
+            ['general.cert_ref', /server certificate/i], ['general.ca_ref', /client.*CA/i],
+            ['general.probe_cert_ref', /client certificate/i], ['certificate', /certificate/i],
+            ['general.tracing_outputs', /otelcol/i], ['metrics.collectors', /lowercase/i],
+            ['metrics.textfile_dir', /absolute/i], ['arguments.graphql', /GraphQL/i],
+            ['arguments.flag_or_value', /option/i], ['environment.scope', /shared/i]
+        ]) {
+            invalid = {message};
+            await click(element('alloy-validate'));
+            expectAccessible(advice.test(element('alloy-feedback').textContent)
+                && (!element(message) || document.activeElement === element(message)), 'Missing advice for ' + message);
+        }
         invalid = {message: 'general.port'};
         await click(element('alloy-validate'));
         check(document.activeElement === element('general.port') && element('alloy-general').classList.contains('active')
@@ -499,6 +546,11 @@
             && !/configuration validated/i.test(element('alloy-feedback').textContent), 'Disabled draft implied Alloy validation');
         const decisions = requests.length;
         await click(element('alloy-save'));
+        const decision = element('alloy-decision');
+        const descriptions = decision.getAttribute('aria-describedby').split(/\s+/);
+        checkHint(decision);
+        expectAccessible(descriptions.includes('alloy-state-help') && descriptions.includes('alloy-expiry'),
+            'State decision hint replaced instructions');
         check(requests.length === decisions && saved.revision === prior, 'Submitted an unconfirmed state choice');
         edit(element('alloy-decision'), 'fresh');
         await click(element('alloy-save'));
@@ -513,6 +565,8 @@
         edit(query('[data-id="' + targetId + '"] [data-key=interval]'), '15s');
         await click(element('alloy-render'));
         check(last().body.alloy.metrics.targets[targetId].interval === '15s', 'Target override lost');
+        expectAccessible(query('#alloy-local h2') && query('[data-rows="metrics.targets"] h3')
+            && !query('#alloy h4'), 'Skipped settings heading level');
         await linkedRemoval();
         await click(element('general.enabled'));
         invalid = {message: 'invalid_configuration', field: 'base.logging'};

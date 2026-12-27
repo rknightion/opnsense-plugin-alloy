@@ -31,6 +31,14 @@ function execute(array $args, int $expected = 0): string
     return trim($output);
 }
 
+function requireProcessStopped(string $pattern, string $name, string $match = '-x'): void
+{
+    $process = proc_open([PGREP, $match, $pattern], [STDIN, ['file', '/dev/null', 'w'], STDERR], $pipes);
+    $status = proc_close($process);
+    requireRecovery($status !== 0, "$name is running");
+    requireRecovery($status === 1, "Cannot check whether $name is running (pgrep exit $status)");
+}
+
 function exclusive(string $file, int $wait = 0)
 {
     $fd = fopen(PRIVATE_DIR . "/$file.lock", 'ce');
@@ -178,7 +186,7 @@ function retainPair(array $installed, ?string $source = null, ?array $expected =
             $maintenance = exclusive('maintenance', 60);
             $service = exclusive('service');
             requireRecovery(!file_exists(MAINTENANCE), 'Maintenance is already active');
-            execute([PGREP, '-x', 'pkg|pkg-static'], 1);
+            requireProcessStopped('pkg|pkg-static', 'pkg or pkg-static');
             requireRecovery(installedPair() === $installed, 'Installed pair changed during retention');
         }
         foreach (array_keys($receipt) as $base) {
@@ -225,7 +233,7 @@ function retain(?string $source, string $id = ''): void
             }
         }
     }
-    execute([PGREP, '-x', 'pkg|pkg-static'], 1);
+    requireProcessStopped('pkg|pkg-static', 'pkg or pkg-static');
     retainPair(installedPair(), $source, $expected, standalone: $id === '');
     echo "Retained verified package pair\n";
 }
@@ -319,7 +327,7 @@ function planUpdate(string $action, string $argument): void
     $maintenance = exclusive('maintenance');
     $service = exclusive('service');
     requireRecovery(!file_exists(MAINTENANCE), 'Maintenance is already active');
-    execute([PGREP, '-x', 'pkg|pkg-static'], 1);
+    requireProcessStopped('pkg|pkg-static', 'pkg or pkg-static');
     if (file_exists(PENDING)) {
         $pending = readRecord(PENDING);
         if ($action === 'cancel-plan') {
@@ -452,9 +460,9 @@ function abortBackup(array $marker): void
     requireRecovery($marker['phase'] === 'upgrading'
         && !array_intersect(['started', 'finished', 'scheduled'], array_keys($marker)),
         'Package replacement may have started');
-    execute([PGREP, '-x', 'pkg|pkg-static'], 1);
-    execute([PGREP, '-f', '^daemon: os-alloy-'], 1);
-    execute([PGREP, '-x', 'alloy'], 1);
+    requireProcessStopped('pkg|pkg-static', 'pkg or pkg-static');
+    requireProcessStopped('^daemon: os-alloy-', 'The Alloy daemon supervisor', '-f');
+    requireProcessStopped('alloy', 'Alloy');
     $versions = installedPair();
     $id = $marker['id'];
     $plan = $marker['plan'];
@@ -524,7 +532,7 @@ function restore(string $dir, array $marker): void
         verifyPackage($name, $snapshot['versions'][$name], $file);
     }
     requireRecovery(readRecord(MAINTENANCE) === $marker, 'Maintenance ownership changed');
-    execute([PGREP, '-x', 'alloy'], 1);
+    requireProcessStopped('alloy', 'Alloy');
     if ($snapshot['storage'] !== null) {
         restoreState($dir, $snapshot['storage'], $id);
     }
@@ -536,6 +544,25 @@ if (realpath($argv[0] ?? '') !== __FILE__) {
     return;
 }
 
+$action = $argv[1] ?? '';
+$argument = $argv[2] ?? '';
+if (in_array($action, ['-h', '--help'], true) && $argc === 2) {
+    echo <<<'USAGE'
+Usage
+  php recover.php retain-current    Retain the installed package pair.
+  php recover.php retain DIR        Retain the installed pair from verified archives.
+  php recover.php plan DIR          Stage the target pair and print the plan as JSON.
+  php recover.php cancel-plan ID    Discard the pending plan.
+  php recover.php abort-backup ID   Release an upgrade whose package replacement never started.
+  php recover.php restore ID        Restore from the copy of recover.php in the matching backup.
+
+Run these commands as root on OPNsense. Wait for pkg to finish before
+continuing. Stop Alloy before aborting an unstarted upgrade or restoring.
+USAGE;
+    echo "\n";
+    exit(0);
+}
+
 umask(0077);
 set_error_handler(static function (): never {
     throw new RuntimeException('Recovery I/O failed');
@@ -543,7 +570,6 @@ set_error_handler(static function (): never {
 try {
     requireRecovery(PHP_OS === 'FreeBSD', 'Requires FreeBSD');
     privatePath(PRIVATE_DIR);
-    [$script, $action, $argument] = $argv + [1 => '', 2 => ''];
     if ($action === 'check-schema') {
         checkSchema($argument, $argv[3] ?? '', installedSchema());
         exit(0);
@@ -552,8 +578,13 @@ try {
         planUpdate($action, $argument);
         exit(0);
     }
-    if (($action === 'retain-current' && $argument === '') || ($action === 'retain' && is_dir($argument))) {
-        retain($action === 'retain' ? $argument : null);
+    if ($action === 'retain') {
+        requireRecovery(is_dir($argument), 'Retain needs an existing package directory. Use retain DIR.');
+        retain($argument);
+        exit(0);
+    }
+    if ($action === 'retain-current' && $argument === '') {
+        retain(null);
         exit(0);
     }
     requireRecovery(preg_match('/^[a-f0-9]{32}$/D', $argument) === 1, 'Use retain-current, retain DIR, plan DIR, cancel-plan ID, abort-backup ID, backup ID or restore ID');
@@ -574,13 +605,13 @@ try {
     }
     $recovery = exclusive('recovery');
     if ($action === 'restore') {
-        execute([PGREP, '-x', 'pkg|pkg-static'], 1);
+        requireProcessStopped('pkg|pkg-static', 'pkg or pkg-static');
     }
     $marker = readRecord(MAINTENANCE);
     $dir = PRIVATE_DIR . "/recovery/$argument";
     privatePath($dir);
     requireRecovery($marker['id'] === $argument && $marker['backup'] === $dir, 'Wrong maintenance operation');
-    execute([PGREP, '-x', 'alloy'], 1);
+    requireProcessStopped('alloy', 'Alloy');
     match ($action) {
         'backup' => backup($dir, $marker),
         'abort-backup' => abortBackup($marker),

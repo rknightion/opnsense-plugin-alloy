@@ -39,23 +39,25 @@
         <id>general.storage</id>
         <label>Storage directory</label>
         <type>text</type>
-        <help>Choose this on first use. To relocate existing state, use Move storage.</help>
+        <help>Choose an absolute directory such as /var/db/alloy on first use. To relocate existing state, use Move storage.</help>
     </field>
     <field>
         <id>general.shutdown</id>
         <label>Component shutdown deadline</label>
         <type>text</type>
+        <help>Use a positive duration such as 60s or 1m30s.</help>
     </field>
     <field>
         <id>general.stop_timeout</id>
         <label>Service stop timeout</label>
         <type>text</type>
-        <help>Allow longer than the component shutdown deadline.</help>
+        <help>Use a duration longer than the component shutdown deadline, such as 90s for a 60s deadline.</help>
     </field>
     <field>
         <id>general.restart_delay</id>
         <label>Restart delay</label>
         <type>text</type>
+        <help>Use a positive duration such as 30s.</help>
     </field>
     <field>
         <id>general.reporting</id>
@@ -94,6 +96,7 @@
         <id>general.port</id>
         <label>Listen port</label>
         <type>text</type>
+        <help>Enter a whole number from 1 to 65535.</help>
     </field>
     <field>
         <id>general.http_user</id>

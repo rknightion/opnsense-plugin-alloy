@@ -3,7 +3,7 @@
         <id>fleet.url</id>
         <label>Fleet HTTPS endpoint</label>
         <type>text</type>
-        <help>Use the Fleet Management URL for your Grafana Cloud stack.</help>
+        <help>Use the HTTPS Fleet Management URL for your Grafana Cloud stack without embedded credentials.</help>
     </field>
     <field>
         <id>fleet.username</id>
@@ -49,7 +49,7 @@
         <id>fleet.poll</id>
         <label>Polling interval</label>
         <type>text</type>
-        <help>At least 10s.</help>
+        <help>Use a duration of at least 10s, such as 1m.</help>
     </field>
     <field>
         <id>fleet.ca_ref</id>

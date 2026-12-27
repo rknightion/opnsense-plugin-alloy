@@ -46,8 +46,33 @@ The published migration archive is already staged. If you build from the matchin
 
 Arrange a maintenance window and a rollback window. Back up the firewall and legacy files privately. Pause competing automation. Record the current listener, boot settings, collector identity, last received metrics and last received log entry. Keep the original writer authoritative during preflight.
 
-1. Check [appliance compatibility](distribution.md#check-the-appliance). From the matching [GitHub release](https://github.com/rknightion/opnsense-plugin-alloy/releases), obtain `alloy-migration.tar.gz`, `manifest.json` and `SHA256SUMS`. Verify their provenance before running code as root. The archive includes both packages.
-2. Open a root `sh` shell in the directory with the three downloads. Use a fresh directory on persistent storage outside the collector and package paths. This example stops on a checksum mismatch or an existing staging directory.
+### Verify the downloads
+
+Check [appliance compatibility](distribution.md#check-the-appliance). On a trusted workstation with an authenticated [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), choose the [release](https://github.com/rknightion/opnsense-plugin-alloy/releases) you intend to install. Start in an empty directory and replace the example tag with that version. Attestations start at `v1.0.0_5`. The migration archive includes both packages.
+
+```sh
+(
+    set -eu
+    repo=rknightion/opnsense-plugin-alloy
+    tag=v1.0.0_5
+    commit=$(gh api "repos/$repo/commits/$tag" --jq .sha)
+    test "${#commit}" -eq 40
+    gh release download "$tag" --repo "$repo" \
+        --pattern alloy-migration.tar.gz --pattern manifest.json --pattern SHA256SUMS
+    for file in alloy-migration.tar.gz manifest.json SHA256SUMS; do
+        gh attestation verify "$file" --repo "$repo" \
+            --signer-workflow "$repo/.github/workflows/publish.yml" \
+            --source-ref refs/heads/main --source-digest "$commit" \
+            --deny-self-hosted-runners
+    done
+)
+```
+
+Stop if any check fails or the release lacks an attestation. A checksum downloaded alongside an archive cannot establish who published it. The [publication guide](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md) explains what the attestation covers.
+
+### Extract on the firewall
+
+Transfer all three verified files over a trusted connection. Open a root `sh` shell in the directory with the downloads. Use a fresh directory on persistent storage outside the collector and package paths. This example stops on a checksum mismatch or an existing staging directory.
 
 ```sh
 (

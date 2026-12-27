@@ -131,6 +131,11 @@ foreach (['https://example.github.io/project', 'example.github.io:443/project', 
 }
 echo "Catalogue URLs preserve the optional project path and reject invalid inputs\n";
 
+$actions = file_get_contents('src/opnsense/service/conf/actions.d/actions_alloy.conf');
+preg_match_all('/^\h*\[([^\]\r\n]+)\]\h*\r?$/m', $actions, $sections);
+sort($sections[1]);
+expect($sections[1] === ['enqueue', 'status', 'validate'], 'Unexpected Alloy configd action list');
+
 if ($argc === 1) {
     exit(0);
 }

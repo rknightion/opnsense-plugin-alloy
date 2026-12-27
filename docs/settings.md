@@ -12,6 +12,8 @@ Use [Fleet Management](fleet.md) or [Local pipelines](local.md) for first setup.
 
 ## Field formats
 
+Format examples appear beside the fields. If a check fails, the editor links the explanation to the affected control. Save your draft before leaving the page. After an edit, the browser can warn about unsaved changes when you navigate away or reload.
+
 - Use positive durations such as `500ms`, `30s` or `1m30s`. If a duration cannot be parsed, **Validate** focuses the field or row that needs correcting. The service rounds stop and restart times up to whole seconds.
 - Enter one unique `name=value` pair per line for labels and attributes. A JSON object with string values also works. Label names start with a letter or underscore and contain only letters, digits and underscores.
 - Supply absolute paths without `..` segments. Only the file log source accepts glob patterns.
@@ -107,7 +109,7 @@ Each scrape target has these fields. Row keys in this and the following tables a
 | Setting | Field | Default | Effect |
 | --- | --- | --- | --- |
 | `address` | Scrape address (host:port) | Empty | Target host and port. Set a custom path in the [scrape block](customisations.md#label-a-target-before-scraping). |
-| `interval` | Scrape interval | Current metrics interval | Separate interval for this target. |
+| `interval` | Scrape interval | Current metrics interval | Set an override or clear it to follow `metrics.interval`, including later changes. |
 | `labels` | Labels (one name=value per line) | Empty | Per-target labels. The plugin supplies `__address__`. |
 
 ### Logs

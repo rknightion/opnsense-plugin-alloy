@@ -8,6 +8,7 @@
         <id>logs.url</id>
         <label>Loki push URL</label>
         <type>text</type>
+        <help>Enter the full HTTP or HTTPS Loki push URL without embedded credentials.</help>
     </field>
     <field>
         <id>logs.username</id>

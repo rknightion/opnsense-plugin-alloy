@@ -47,6 +47,16 @@ revision, in the tag. A release archives these files.
 | Both `.pkg` files | The exact runtime and plugin packages |
 | `manifest.json` and `SHA256SUMS` | Build provenance and file digests |
 
+Starting with `v1.0.0_5`, the archive job creates a GitHub attestation for
+all seven files after the native catalogue check and package hash checks.
+It ties the published bytes to the publication workflow and source commit.
+The FreeBSD build runs separately. Keep the candidate run, tested manifest
+digest and appliance results as evidence of that build. The signed catalogue
+and pinned fingerprint still govern installation through `pkg`.
+
+Before announcing a release, [verify the migration downloads](migration.md#verify-the-downloads).
+Apply the same check to the other four assets. A failed check blocks the handover.
+
 Keep the current and previous qualified pairs with their signed catalogues,
 public trust files and qualification records. Use a fresh output directory
 for each version and keep each published archive fixed. GitHub Actions

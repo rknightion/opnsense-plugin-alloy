@@ -408,10 +408,12 @@ final class Renderer
             $key = "metrics.targets.$uuid";
             ValidationError::check(trim($target['address']) !== '', 'metrics.targets.address', "$key.address");
             ValidationError::check(!isset($target['labels']['__address__']), 'metrics.targets.address', "$key.labels");
-            C::seconds($target['interval'], "$key.interval");
+            // A cleared override follows future changes to the metrics interval too.
+            $interval = $target['interval'] === '' ? $d['interval'] : $target['interval'];
+            C::seconds($interval, "$key.interval");
             $targets = '[' . self::map(['__address__' => $target['address']] + $target['labels']) . ']';
             $out .= $this->scrape($key, 'opnsense_' . str_replace('-', '', $uuid),
-                $targets, $target['interval'], '');
+                $targets, $interval, '');
         }
         return $out;
     }

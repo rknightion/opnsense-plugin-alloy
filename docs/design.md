@@ -10,9 +10,13 @@ description: How the plugin manages the Alloy process, separates Fleet and local
 Author: Rob Knight, with Codex. Date: 26 December 2026.
 Status: approved for implementation by delegated non-interactive EGM review on 26 December 2026. Updated for lifecycle recovery, safe validation feedback and automatic package retention. Live package qualification is recorded separately.
 
+The publication job attests the exact public downloads after native catalogue checks. The [publication guide](https://github.com/rknightion/opnsense-plugin-alloy/blob/main/docs/publishing.md) describes the scope of that evidence and the [migration guide](migration.md#verify-the-downloads) checks it before extraction.
+
 This design record covers package management, local process configuration and Fleet-owned telemetry pipelines. For the current procedures, start with the [operator guide](index.md).
 
 ## Editing and performance
+
+The editor asks the browser to warn before leaving a dirty draft. Fleet review includes the selected certificate authority, and its summary can be scrolled with the keyboard. Error hints sit outside labels and add their own description link without replacing existing help. Clearing a target interval restores inheritance on every render.
 
 Duration parsing carries the control's field identifier through the renderer and settings API. A dynamic duration uses its row UUID. The editor uses that location to reveal, describe and focus the invalid control without including its value in the error.
 
@@ -109,6 +113,8 @@ If the official binary cannot pass the supported-platform tests or lacks require
 The checked evidence establishes checksums but not an independent detached signature for the FreeBSD ZIP. Record the source and package digests without overstating provenance. Measure compressed/installed sizes and peak staging/rollback disk needs; block migration when measured required free space is unavailable.
 
 ### Package upgrades
+
+The standalone recovery tool keeps plan JSON on stdout and reports the blocking package manager, collector or supervisor on stderr. Its help is available before loading private state. The configd contract exposes only `validate`, `enqueue` and `status`. Start, stop and restart go through the service queue.
 
 The first pre-hook records maintenance before it stops Alloy. It authorises the first replacement only after the stopped backup has a complete receipt. A second hook must find both a started package and that receipt. If the first hook fails or is interrupted before authorising replacement, the installer stays blocked while the maintenance marker remains, even if the backup completed. With the collector and package manager idle, the recovery CLI can [release an unstarted upgrade](upgrade.md#release-an-unstarted-upgrade) after checking the operation ID and installed pair. It preserves the original data and backup files.
 
