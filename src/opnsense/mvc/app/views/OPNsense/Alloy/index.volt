@@ -32,12 +32,12 @@
             <summary>{{ lang._('Set up Grafana Cloud collection') }}</summary>
             <div class="row">
                 <div class="col-md-6">
-                    <h3>{{ lang._('Fleet Management') }}</h3>
+                    <h2 class="h3">{{ lang._('Fleet Management') }}</h2>
                     <p>{{ lang._('Copy the Fleet HTTPS endpoint, account ID and enrolment token from your Grafana Cloud stack. Give this firewall a unique collector ID. Assign its pipelines in Fleet Management.') }}</p>
                     <button type="button" class="btn btn-default" data-setup="fleet">{{ lang._('Select Fleet and enter details') }}</button>
                 </div>
                 <div class="col-md-6">
-                    <h3>{{ lang._('Local pipelines') }}</h3>
+                    <h2 class="h3">{{ lang._('Local pipelines') }}</h2>
                     <p>{{ lang._('Choose metrics or logs and add a source. From your stack, copy the Prometheus remote write URL or Loki push URL and the corresponding instance ID. Use a token with write access for each destination.') }}</p>
                     <button type="button" class="btn btn-default" data-setup="local">{{ lang._('Select Local and choose pipelines') }}</button>
                 </div>
@@ -77,14 +77,14 @@
                 <p class="alert alert-info" data-inactive="local">{{ lang._('Fleet owns the pipelines. Local settings are retained and inactive.') }}</p>
                 <fieldset data-mode="local">
                     <legend class="sr-only">{{ lang._('Local pipelines') }}</legend>
-                    <h3>{{ lang._('Metrics') }}</h3>
+                    <h2 class="h3">{{ lang._('Metrics') }}</h2>
                     {{ partial("layout_partials/base_form", ['fields':metricsForm, 'id':'frm_alloy_metrics']) }}
                     <div class="content-box-main">
                         <div data-rows="metrics.targets"></div>
                         <button type="button" class="btn btn-default" data-add="metrics.targets">{{ lang._('Add scrape target') }}</button>
                         <button type="button" class="btn btn-default" data-blocks="metrics.">{{ lang._('Customise metric blocks') }}</button>
                     </div>
-                    <h3>{{ lang._('Logs') }}</h3>
+                    <h2 class="h3">{{ lang._('Logs') }}</h2>
                     {{ partial("layout_partials/base_form", ['fields':logsForm, 'id':'frm_alloy_logs']) }}
                     <div class="content-box-main">
                         <div data-rows="logs.files"></div>
@@ -94,17 +94,17 @@
                 </fieldset>
             </div>
             <div class="tab-pane" id="alloy-advanced" role="tabpanel" aria-labelledby="alloy-tab-advanced">
-                <h3>{{ lang._('Additional configuration') }}</h3>
+                <h2 class="h3">{{ lang._('Additional configuration') }}</h2>
                 <p>{{ lang._('Use target_relabel before scraping, relabel for samples and process for log stages. Lower order numbers run first. Full administrators can read literal secrets in custom text. Use sys.env for credentials. The preview omits custom bodies.') }}</p>
                 {{ partial("layout_partials/base_form", ['fields':advancedForm, 'id':'frm_alloy_advanced']) }}
                 <button type="button" class="btn btn-default" data-blocks="">{{ lang._('Refresh available blocks') }}</button>
                 <button type="button" class="btn btn-default" data-add="customisations">{{ lang._('Add configuration') }}</button>
                 <div data-rows="customisations"></div>
-                <h3>{{ lang._('Environment') }}</h3>
+                <h2 class="h3">{{ lang._('Environment') }}</h2>
                 <p>{{ lang._('Only the selected mode and shared values are exported. A blank value retains the stored secret.') }}</p>
                 <div data-rows="environment"></div>
                 <button type="button" class="btn btn-default" data-add="environment">{{ lang._('Add variable') }}</button>
-                <h3>{{ lang._('Startup options') }}</h3>
+                <h2 class="h3">{{ lang._('Startup options') }}</h2>
                 <div data-rows="arguments"></div>
                 <button type="button" class="btn btn-default" data-add="arguments">{{ lang._('Add option') }}</button>
             </div>
@@ -117,8 +117,8 @@
         </div>
         <div class="content-box-main">
             <div id="alloy-trust" class="alert alert-warning" hidden>
-                <strong>{{ lang._('Review Fleet access') }}</strong>
-                <pre id="alloy-exposure"></pre>
+                <h2 class="h4">{{ lang._('Review Fleet access') }}</h2>
+                <pre id="alloy-exposure" tabindex="0" role="region" aria-label="{{ lang._('Fleet access summary') }}"></pre>
                 <label><input type="checkbox" id="alloy-ack" aria-describedby="alloy-exposure"> {{ lang._('I trust these Fleet publishers with the listed access and variables.') }}</label>
             </div>
             <div id="alloy-plan" class="alert alert-warning" hidden>

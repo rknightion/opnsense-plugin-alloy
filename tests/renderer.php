@@ -114,6 +114,18 @@ $logFile = array_key_first($local['logs']['files']);
 
 $invalid = 'invalid-duration';
 $localDraft = ['revision' => '1', 'alloy' => array_replace_recursive(Renderer::defaults(), $local)];
+// A blank override clears a saved value, and later edits still follow the metrics interval.
+$inherited = $localDraft;
+foreach ([['interval' => '45s', 'targets' => [$target => ['interval' => '']]], ['interval' => '90s']] as $metrics) {
+    [$inherited, $result] = Settings::edit($inherited, [
+        'expected_revision' => '1', 'alloy' => ['metrics' => $metrics],
+    ], false);
+    $expected = $inherited['alloy'];
+    unset($expected['metrics']['targets'][$target]['interval']);
+    expectRender($result['preview'] === Renderer::render($expected)['preview'],
+        'Cleared target interval differs from inherited interval');
+}
+
 $fleetDraft = ['revision' => '1', 'alloy' => array_replace_recursive(Renderer::defaults(), $fleet)];
 $fleetDraft['alloy']['arguments'] = [
     $uuid => ['flag' => 'cluster.rejoin-interval', 'value' => '1m30s'],
