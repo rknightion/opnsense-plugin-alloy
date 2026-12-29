@@ -211,6 +211,18 @@ assert.equal(known.revisions, 'Identiques', 'A translated unknown label must not
 assert.equal(known.fleet, 'Sans objet');
 assert.equal(known.recovery, 'Aucune');
 assert.equal(statusValues({maintenance: 'rollback-required'}, labels).recovery, 'Restauration hors ligne');
+const activeRecovery = {recovery: 'committed', recoverable: false};
+assert.equal(statusValues(activeRecovery, {serviceInProgress: 'Modification en cours'}).recovery,
+    'Modification en cours', 'An active service change must use the translated in-progress label');
+assert.equal(statusValues(activeRecovery).recovery, 'Service changes in progress');
+for (const [override, expected] of [
+    [{recoverable: true}, 'Interrupted operation needs attention'],
+    [{recoverable: true, maintenance: 'upgrading'}, 'Package maintenance in progress'],
+    [{maintenance: 'rollback-required'}, 'Offline package restore required']
+]) {
+    assert.equal(statusValues({...activeRecovery, ...override}).recovery, expected,
+        'Maintenance and interruptions take precedence over an active phase');
+}
 assert.equal(statusValues({process: 'running'}).process, 'Running', 'Old dictionaries continue to have English values');
 
 const metadata = readFileSync(join(repo, 'src/opnsense/www/js/widgets/Metadata/Alloy.xml'), 'utf8');
