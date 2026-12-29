@@ -28,7 +28,7 @@ The settings form asks Set to return a pending state decision when required. An 
 
 ## Cloud diagnostics
 
-The read-only Status page has a separate automatic refresh control. A manual refresh shares an outstanding request and keeps keyboard focus. The live region announces manual results, changed values, loss of access and recovery. Updating the visible timestamp alone leaves it silent.
+The read-only Status page has a separate automatic refresh control. A manual refresh shares an outstanding request and keeps keyboard focus. The live region announces manual results, changed values, loss of access and recovery. Updating the visible timestamp alone leaves it silent. The recovery label distinguishes a service change still in progress from an interruption that needs attention. Package maintenance takes precedence.
 
 The [status API](api.md#service) exposes a fixed set of counters from the active managed child. Use its configured authentication, TLS pin and client identity. Reject incomplete or oversized responses and treat missing evidence as unknown. Keep Fleet load, process readiness and receiver delivery distinct. The read-only page and dashboard share the status privilege. The native log route keeps its core permissions.
 
@@ -73,7 +73,7 @@ The existing local configuration workflow formats rather than semantically valid
 
 ## User journeys
 
-1. Fresh installation: install `os-alloy`, select Fleet or local mode, enter required destination credentials, validate and save, then apply. The UI reports the saved and active revisions and service state. Nothing starts with an incomplete default model.
+1. Fresh installation: install `os-alloy`, select Fleet or local mode, enter destination URLs and any credentials the destination requires, validate and save, then apply. The UI reports the saved and active revisions and service state. Nothing starts with an incomplete default model.
 2. Fleet: configure endpoint, username/token, collector ID, attributes and polling; change experimental stability or live debugging in the UI. Only the local bootstrap/base blocks change; remote pipeline ownership remains in Fleet.
 3. Local pipelines: configure metrics/log destinations and sources, then add relabel rules or text inside a selected generated block. Preview the redacted result, validate the complete candidate and apply. A duplicate or invalid block fails before active files or the running process change.
 4. Failed Apply shows both saved and active revisions plus the recovery result. Restore prior settings after startup failure. Package rollback restores the executable, plugin and associated data separately. Process status alone cannot establish delivery.
@@ -158,8 +158,8 @@ Model version starts at 1.0.0. Sections are `general`, `fleet`, `metrics`, `logs
 | Service | Enabled; mode; stability enum; listener address/port; dedicated `alloy` account or root; fixed binary path; persistent storage path; shutdown/restart delay; reporting preference. |
 | Base settings | Log level/format; live debugging; pprof/support-bundle enablement; HTTP authentication and TLS certificate/CA selection; internal tracing controls where compatible with the selected mode. No managed secret values in previews. |
 | Fleet | Endpoint, account, token, collector ID, optional display name, attributes, polling interval and TLS verification/CA reference. Certificate verification stays on; no skip-verification setting. |
-| Metrics | Remote-write URL, username/token, host/self exporter toggles, interval, instance/external labels, Unix collector selection and optional textfile directory; additional scrape targets with their own labels and intervals. |
-| Logs | Loki URL, username/token, file path rows, labels and processing stages; paths are explicit and validation identifies unreadable sources for the chosen service user. |
+| Metrics | Remote-write URL, optional username/token pair, host/self exporter toggles, interval, instance/external labels, Unix collector selection and optional textfile directory; additional scrape targets with their own labels and intervals. |
+| Logs | Loki URL, optional username/token pair, file path rows, labels and processing stages; paths are explicit and validation identifies unreadable sources for the chosen service user. |
 | Advanced | Typed argument rows, named environment values, block additions, metric relabel rules, log stages and additional standalone components. |
 
 Default settings: disabled, Fleet mode, generally-available stability, `127.0.0.1:12345`, dedicated `alloy` account, `/var/db/alloy`, log level info, live debugging off, pprof/support bundle off. Migration preserves the existing account, stability, state and required environment names; listener/debugging changes are explicit migration choices, not silent alterations. The initial live migration therefore needs a chosen exposure policy at its separate approval step.
@@ -182,7 +182,7 @@ Saving validates local bootstrap structure only. Report process readiness, compo
 
 Implemented log validation checks each active pattern as the selected service user. The launcher returns a fixed reason and a numeric position for an empty match or an unreadable input. The caller resolves that position against the submitted draft and highlights the file row by UUID. Paths and raw validator text stay out of the diagnostic.
 
-Render guided destinations and sources, with stable reserved component names so cosmetic settings changes do not reset component state. Metrics use explicit discovery/target relabel, scrape, sample relabel and remote-write stages. Logs use file matching, tailing, processing and Loki output. Per-source identity rewrites do not leak into unrelated custom scrape pipelines.
+Render guided destinations and sources, with stable reserved component names so cosmetic settings changes do not reset component state. Metrics use explicit discovery/target relabel, scrape, sample relabel and remote-write stages. Logs use file matching, tailing, processing and Loki output. Per-source identity rewrites do not leak into unrelated custom scrape pipelines. Each active destination requires its write URL. At full validation, the username and token must be set together or both empty. Render a `basic_auth` block and export its managed token only when both are set. Plain HTTP exposes telemetry and any credentials.
 
 Every generated Alloy block, including nested blocks, has a stable target key exposed by a block catalogue. Example keys are `metrics.remote_write`, `metrics.remote_write.endpoint`, `metrics.remote_write.endpoint.basic_auth`, `metrics.host.exporter`, `metrics.host.scrape`, `metrics.host.relabel`, `logs.files.UUID.source`, `logs.files.UUID.process` and `logs.writer.endpoint`. Conditional blocks appear only when enabled. Schema migrations map renamed keys or refuse a migration requiring an owner edit; never silently discard a customisation.
 

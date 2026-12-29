@@ -91,7 +91,7 @@ The listener serves Alloy's own UI and diagnostic endpoints. The OPNsense login 
 
 ## Local pipelines
 
-An enabled destination requires its URL, username, token and at least one guided source. Both writers accept HTTP or HTTPS URLs without embedded credentials. Use HTTPS to protect the credentials and data.
+An enabled destination requires its URL and at least one guided source. For Basic Auth, set both the username and token. For a receiver without Basic Auth, leave both empty. Both writers accept HTTP or HTTPS URLs without embedded credentials. Use HTTPS to protect the credentials and data.
 
 ### Metrics
 
@@ -100,7 +100,7 @@ An enabled destination requires its URL, username, token and at least one guided
 | `metrics.enabled` | Enable metrics | Off | Creates a Prometheus remote writer and the selected sources. |
 | `metrics.url` | Prometheus remote write URL | Empty | Full write endpoint including the path. |
 | `metrics.username` | Metrics username | Empty | Basic authentication username, normally the Prometheus instance ID. |
-| `metrics.token` | Metrics write token | Empty | Exported as `ALLOY_METRICS_TOKEN` for this writer. |
+| `metrics.token` | Metrics write token | Empty | Exported as `ALLOY_METRICS_TOKEN` when this writer uses Basic Auth. |
 | `metrics.labels` | External labels | Empty | Labels for outgoing metrics. The plugin uses `instance` only to set host and self target identity before scraping. |
 | `metrics.host` | Unix host exporter | Off | Enables the firewall's host metrics. |
 | `metrics.self` | Alloy self metrics | Off | Scrapes the running Alloy instance. |
@@ -124,7 +124,7 @@ Each scrape target has these fields. Row keys in this and the following tables a
 | `logs.enabled` | Enable logs | Off | Creates a Loki writer and the selected file sources. |
 | `logs.url` | Loki push URL | Empty | Full Loki ingestion endpoint including the path. |
 | `logs.username` | Logs username | Empty | Basic authentication username, normally the Loki instance ID. |
-| `logs.token` | Logs write token | Empty | Exported as `ALLOY_LOGS_TOKEN` for this writer. |
+| `logs.token` | Logs write token | Empty | Exported as `ALLOY_LOGS_TOKEN` when this writer uses Basic Auth. |
 | `logs.labels` | External labels | Empty | Labels for the Loki writer. |
 | `logs.files` | Add log file | No rows | Creates a file matcher, reader and processing block per row. Overlapping patterns can duplicate logs. |
 

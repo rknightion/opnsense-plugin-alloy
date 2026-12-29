@@ -23,6 +23,7 @@
      data-offline-restore="{{ lang._('Offline package restore required') }}"
      data-maintenance="{{ lang._('Package maintenance in progress') }}"
      data-interrupted="{{ lang._('Interrupted operation needs attention') }}"
+     data-service-in-progress="{{ lang._('Service changes in progress') }}"
      data-restored="{{ lang._('Restore detected') }}"
      data-rejected="{{ lang._('Revision rejected') }}"
      data-no-recovery="{{ lang._('No recovery reported') }}">

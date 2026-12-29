@@ -48,6 +48,7 @@ export function statusValues(state, translations = {}) {
         recovery: state.maintenance === 'rollback-required' ? label('offlineRestore', 'Offline package restore required')
             : state.maintenance ? label('maintenance', 'Package maintenance in progress')
             : state.recoverable ? label('interrupted', 'Interrupted operation needs attention')
+            : typeof state.recovery === 'string' && state.recovery !== '' ? label('serviceInProgress', 'Service changes in progress')
             : state.restore_required ? label('restored', 'Restore detected')
             : state.rejected_revision ? label('rejected', 'Revision rejected') : label('noRecovery', 'No recovery reported')
     };

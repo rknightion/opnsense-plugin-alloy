@@ -292,6 +292,31 @@ expectRender(substr_count($config, 'example-firewall') === 2
     && str_contains($config, 'targets = local.file_match.opnsense_')
     && str_contains($config, 'forward_to = [loki.process.opnsense_')
     && str_contains($config, 'forward_to = [loki.write.opnsense_logs.receiver]'), 'Identity or log route');
+// A blank token input keeps stored Basic Auth until the token is explicitly cleared.
+[, $retainedAuth] = Settings::edit($localDraft, ['expected_revision' => '1', 'alloy' => [
+    'metrics' => ['token' => ''], 'logs' => ['token' => ''],
+]], false);
+expectRender(substr_count($retainedAuth['preview'], 'basic_auth {') === 2
+    && in_array('ALLOY_METRICS_TOKEN', $retainedAuth['exposed'], true)
+    && in_array('ALLOY_LOGS_TOKEN', $retainedAuth['exposed'], true), 'Stored local credentials must keep Basic Auth');
+[$noAuthDraft, $noAuthPreview] = Settings::edit($localDraft, [
+    'expected_revision' => '1', 'alloy' => ['metrics' => ['username' => ''], 'logs' => ['username' => '']],
+    'clear' => ['metrics.token', 'logs.token'],
+], false);
+$noAuth = Renderer::render($noAuthDraft['alloy']);
+expectRender(!str_contains($noAuth['config'], 'basic_auth') && !str_contains($noAuthPreview['preview'], 'basic_auth')
+    && !isset($noAuth['environment']['ALLOY_METRICS_TOKEN']) && !isset($noAuth['environment']['ALLOY_LOGS_TOKEN'])
+    && in_array('metrics.remote_write.endpoint', $noAuth['blocks'], true)
+    && in_array('logs.writer.endpoint', $noAuth['blocks'], true)
+    && !preg_grep('/\.basic_auth$/', $noAuth['blocks']), 'Omit only Basic Auth for unauthenticated local destinations');
+foreach (['metrics', 'logs'] as $pipeline) {
+    foreach (['username', 'token'] as $missing) {
+        $partial = $local;
+        $partial[$pipeline][$missing] = '';
+        rejected($partial, "$pipeline.$missing");
+    }
+}
+
 $both['metrics']['targets'][$uuid] = ['address' => 'localhost:9999'];
 $before = Renderer::render($both);
 $both['metrics']['targets'] = array_reverse($both['metrics']['targets'], true);
@@ -339,7 +364,7 @@ if ($binary) {
     $managed = array_map(fn($arg) => explode('=', substr($arg, 2), 2)[0], $r['arguments']);
     $classified = array_merge($managed, array_keys(Catalogue::flags()), Catalogue::EXCLUDED_FLAGS);
     expectRender(!array_diff($matches[1], $classified) && !array_diff($classified, $matches[1]), 'Alloy option inventory drift');
-    foreach ([$r, $windowsResult, $rawResult, $localResult, $fleetMarked, $localMarked] as $rendered) {
+    foreach ([$r, $windowsResult, $rawResult, $localResult, $noAuth, $fleetMarked, $localMarked] as $rendered) {
         validateDocument($binary, $rendered);
     }
     $fleet['customisations'][$uuid]['text'] = 'id = "duplicate"';

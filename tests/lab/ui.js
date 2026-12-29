@@ -291,6 +291,16 @@
             'Missing fields have no pre-existing polite status');
         await click(element('logs.enabled'));
         check(!incomplete.hidden && incomplete.querySelector('[data-required="logs.sources"]'), 'Missing fields not exposed');
+        const missingUser = () => incomplete.querySelector('[data-required="logs.username"]');
+        const missingToken = () => incomplete.querySelector('[data-required="logs.token"]');
+        check(!missingUser() && !missingToken(), 'A local destination with no credentials should not ask for Basic Auth');
+        edit(element('logs.username'), 'example');
+        check(!missingUser() && missingToken(), 'Username alone should require a write token');
+        edit(element('logs.token'), 'SYNTHETIC');
+        check(!missingUser() && !missingToken(), 'A complete pair should not ask for credentials');
+        edit(element('logs.username'), '');
+        check(missingUser() && !missingToken(), 'Token alone should require a username');
+        edit(element('logs.token'), '');
         await click(query('[data-required="logs.sources"]'));
         check(document.activeElement === query('[data-add="logs.files"]'), 'Missing source link failed');
         await click(element('logs.enabled'));

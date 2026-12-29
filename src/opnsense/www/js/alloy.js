@@ -363,18 +363,23 @@ $(function () {
         if (field('alloy-mode').text() !== note) field('alloy-mode').text(note);
         for (const group of fleet ? ['fleet'] : ['metrics', 'logs']) {
             if (group !== 'fleet' && !field(group + '.enabled').prop('checked')) continue;
-            const names = {
-                fleet: {url: messages.fleetEndpointLabel, username: messages.fleetAccountLabel, id: messages.collectorIdLabel},
-                metrics: {url: messages.metricsEndpointLabel, username: messages.metricsUserLabel},
-                logs: {url: messages.logsEndpointLabel, username: messages.logsUserLabel}
-            };
-            for (const [name, label] of Object.entries(names[group])) {
-                const key = group + '.' + name;
-                if (!field(key).val().trim()) missing.push([key, label]);
-            }
+            const [urlLabel, userLabel, tokenLabel] = {
+                fleet: [messages.fleetEndpointLabel, messages.fleetAccountLabel, messages.enrolmentTokenLabel],
+                metrics: [messages.metricsEndpointLabel, messages.metricsUserLabel, messages.metricsTokenLabel],
+                logs: [messages.logsEndpointLabel, messages.logsUserLabel, messages.logsTokenLabel]
+            }[group];
+            const url = group + '.url';
+            if (!field(url).val().trim()) missing.push([url, urlLabel]);
+            const username = group + '.username';
+            const user = field(username).val();
             const token = group + '.token';
-            if (!field(token).val() && (!saved.is_set[token] || root.find('[data-clear="' + token + '"]').prop('checked'))) {
-                missing.push([token, {fleet: messages.enrolmentTokenLabel, metrics: messages.metricsTokenLabel, logs: messages.logsTokenLabel}[group]]);
+            const value = field(token).val();
+            const stored = saved.is_set[token] && !root.find('[data-clear="' + token + '"]').prop('checked');
+            const hasToken = value ? fleet || value.trim() !== '' : stored;
+            if (fleet || user || value || stored) {
+                if (!user.trim()) missing.push([username, userLabel]);
+                if (fleet && !field('fleet.id').val().trim()) missing.push(['fleet.id', messages.collectorIdLabel]);
+                if (!hasToken) missing.push([token, tokenLabel]);
             }
             if (group === 'metrics' && !field('metrics.host').prop('checked') && !field('metrics.self').prop('checked')
                 && !rows('metrics.targets').children().length) missing.push(['metrics.sources', messages.missingMetricSource]);

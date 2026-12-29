@@ -8,18 +8,19 @@
         <id>metrics.url</id>
         <label>Prometheus remote write URL</label>
         <type>text</type>
-        <help>Enter the full HTTP or HTTPS Prometheus remote write URL without embedded credentials.</help>
+        <help>Enter the full Prometheus remote write URL without embedded credentials. Plain HTTP exposes telemetry and any credentials.</help>
     </field>
     <field>
         <id>metrics.username</id>
         <label>Metrics username</label>
         <type>text</type>
-        <help>For Grafana Cloud, use the Prometheus instance ID.</help>
+        <help>For Grafana Cloud, use the Prometheus instance ID. If the receiver does not use Basic Auth, leave the username and token empty.</help>
     </field>
     <field>
         <id>metrics.token</id>
         <label>Metrics write token</label>
         <type>password</type>
+        <help>Set a write token if you enter a username. To remove Basic Auth, empty the username and clear the stored token.</help>
     </field>
     <field>
         <id>metrics.labels</id>

@@ -204,8 +204,10 @@ final class Renderer
                 continue;
             }
             if ($full) {
-                foreach (['url', 'username', 'token'] as $name) {
-                    C::check(trim($d[$name]) !== '', "$key.$name");
+                C::check(trim($d['url']) !== '', "$key.url");
+                if ($fleet || $d['username'] !== '' || $d['token'] !== '') {
+                    C::check(trim($d['username']) !== '', "$key.username");
+                    C::check(trim($d['token']) !== '', "$key.token");
                 }
             }
             if ($d['url'] !== '') {
@@ -222,7 +224,9 @@ final class Renderer
                     $this->environment['GCLOUD_RW_API_KEY'] = $d['share_token'] ? $d['token'] : $d['write_token'];
                 }
             } else {
-                $this->environment['ALLOY_' . strtoupper($key) . '_TOKEN'] = $d['token'];
+                if (trim($d['username']) !== '' && trim($d['token']) !== '') {
+                    $this->environment['ALLOY_' . strtoupper($key) . '_TOKEN'] = $d['token'];
+                }
                 $sources = $key === 'metrics' ? ($d['host'] || $d['self'] || $d['targets']) : (bool)$d['files'];
                 C::check(!$full || $sources, "$key.sources");
             }
@@ -374,9 +378,9 @@ final class Renderer
         $key = $metrics ? 'metrics.remote_write' : 'logs.writer';
         $header = $metrics ? 'prometheus.remote_write "opnsense_metrics"' : 'loki.write "opnsense_logs"';
         $token = $metrics ? 'ALLOY_METRICS_TOKEN' : 'ALLOY_LOGS_TOKEN';
-        $auth = $this->block("$key.endpoint.basic_auth", 'basic_auth', [
+        $auth = isset($this->environment[$token]) ? $this->block("$key.endpoint.basic_auth", 'basic_auth', [
             'username' => self::quote($d['username']), 'password' => self::env($token),
-        ]);
+        ]) : '';
         $endpoint = $this->block("$key.endpoint", 'endpoint', ['url' => self::quote($d['url'])], $auth);
         $labels = $d['labels'];
         if ($metrics) {

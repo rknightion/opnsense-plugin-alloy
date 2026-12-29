@@ -8,18 +8,19 @@
         <id>logs.url</id>
         <label>Loki push URL</label>
         <type>text</type>
-        <help>Enter the full HTTP or HTTPS Loki push URL without embedded credentials.</help>
+        <help>Enter the full Loki push URL without embedded credentials. Plain HTTP exposes telemetry and any credentials.</help>
     </field>
     <field>
         <id>logs.username</id>
         <label>Logs username</label>
         <type>text</type>
-        <help>For Grafana Cloud, use the Loki instance ID.</help>
+        <help>For Grafana Cloud, use the Loki instance ID. If the receiver does not use Basic Auth, leave the username and token empty.</help>
     </field>
     <field>
         <id>logs.token</id>
         <label>Logs write token</label>
         <type>password</type>
+        <help>Set a write token if you enter a username. To remove Basic Auth, empty the username and clear the stored token.</help>
     </field>
     <field>
         <id>logs.labels</id>
