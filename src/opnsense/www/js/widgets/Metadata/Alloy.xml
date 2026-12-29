@@ -37,6 +37,7 @@
             <offlineRestore>Offline package restore required</offlineRestore>
             <maintenance>Package maintenance in progress</maintenance>
             <interrupted>Interrupted operation needs attention</interrupted>
+            <serviceInProgress>Service changes in progress</serviceInProgress>
             <restored>Restore detected</restored>
             <rejected>Revision rejected</rejected>
             <noRecovery>No recovery reported</noRecovery>

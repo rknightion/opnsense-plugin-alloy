@@ -53,7 +53,7 @@ Add **Grafana Alloy** to the OPNsense dashboard for a summary of the process, re
 
 Status refreshes every 30 seconds while the page is visible. Choose **Pause automatic refresh** to read the results at your own pace. A check already in progress can finish. **Refresh status** still works while paused. **Resume automatic refresh** checks immediately and restarts polling. These controls only affect the open page. Alloy continues collecting.
 
-1. Compare **Saved revision** with **Active revision**. If they differ, check for a pending edit, rejection or recovery message before applying.
+1. Compare **Saved revision** with **Active revision**. If they differ, check for a pending edit, rejection or recovery message before applying. If **Recovery** shows **Service changes in progress**, wait and refresh status before starting another change.
 2. For an enabled collector, look for **Running**, **Ready** set to **Yes** and **Healthy** under **Component health**. These checks cover the managed process and its local endpoints.
 3. In Fleet mode, check **Last successful fetch**, **Load failures** and **In sync with Fleet** together. Cached pipelines can keep running during an outage. [Check the Fleet indicators](troubleshooting.md#fleet-shows-failed-after-an-outage) if they disagree. Local mode shows **Not applicable**.
 4. Compare delivery counters over time. Look for a growing backlog, new failed samples or dropped log entries. Counters combine writers and can reset at restart. **Sample send attempts** includes retries. A metrics-only collector can show **Unknown** for activity even when delivery succeeds.
