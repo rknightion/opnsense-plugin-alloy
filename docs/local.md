@@ -19,11 +19,11 @@ In the Grafana Cloud Portal, open your stack and check **Details** for each serv
 | **Metrics** | **Prometheus remote write URL**, ending in `/api/prom/push` for Grafana Cloud | **Metrics username** takes the Prometheus instance ID | **Metrics write token** with `metrics:write` |
 | **Logs** | **Loki push URL**, ending in `/loki/api/v1/push` | **Logs username** takes the Loki instance ID | **Logs write token** with `logs:write` |
 
-For your own receivers, supply their write URLs and basic authentication credentials. Use HTTPS outside an isolated test. Plain HTTP exposes both telemetry and credentials.
+For your own receivers, enter their write URLs. If a receiver requires Basic Auth, enter both the username and write token. Otherwise leave both empty. To remove Basic Auth from an existing destination, empty the username and select **Clear stored value** beside the token. Leaving the token field blank on its own keeps the stored token. Use HTTPS outside an isolated test. Plain HTTP exposes telemetry and any credentials.
 
 ## Collect Alloy metrics
 
-1. Select **Enable metrics** and fill in the three metrics fields above.
+1. Select **Enable metrics** and enter the metrics destination URL. If it requires Basic Auth, enter both metrics credentials.
 2. Select **Alloy self metrics**. Keep **Scrape interval** at `60s`. A shorter interval sends more samples and can increase your bill.
 3. In the metrics **External labels** field, enter these two lines. Replace the example identity with a stable value unique to this firewall.
 
@@ -48,7 +48,7 @@ In a POSIX shell on a test firewall, create a file that the `alloy` account can 
 sample=$(mktemp /tmp/alloy-example.XXXXXX) && chmod 0644 "$sample" && printf '%s\n' "$sample"
 ```
 
-1. Select **Enable logs** and fill in the three logs fields.
+1. Select **Enable logs** and enter the logs destination URL. If it requires Basic Auth, enter both logs credentials.
 2. Enter `site=demo` in the logs **External labels** field.
 3. Select **Add log file**. Paste the printed path into **Absolute file path or glob**.
 4. Enter `job=opnsense_example` under the file's **Labels**. Keep labels stable. Unique request IDs or timestamps create many separate streams and increase ingestion costs.
