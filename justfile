@@ -1,7 +1,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # renovate: datasource=github-releases depName=PHPCSStandards/PHP_CodeSniffer
-phpcs_version := "4.0.4"
+phpcs_version := "4.0.5"
 
 # List development and release tasks.
 default:
