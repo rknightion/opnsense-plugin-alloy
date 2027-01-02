@@ -63,8 +63,8 @@ jobs:
         with:
           php-version: '8.5'
           coverage: none
-      - uses: rknightion/.github/.github/actions/setup-just@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
-      - uses: rknightion/.github/.github/actions/bao-secret@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+      - uses: rknightion/.github/.github/actions/setup-just@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
+      - uses: rknightion/.github/.github/actions/bao-secret@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
         with:
           role: opnsense-alloy-publish
           path: rknightion/opnsense-plugin-alloy/catalogue
@@ -131,7 +131,7 @@ jobs:
         with:
           php-version: '8.5'
           coverage: none
-      - uses: rknightion/.github/.github/actions/setup-just@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
+      - uses: rknightion/.github/.github/actions/setup-just@939a8c57bb5737d6399ae072c0830048356a0486 # v1.72.2
       - name: Collect public files and validate package hashes
         env:
           MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
